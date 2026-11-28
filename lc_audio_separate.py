@@ -4,7 +4,7 @@ LC Audio Separate
 Four-stem split (bass, drums, other, vocals) matching the common
 AudioSeparation layout (christian-byrne / Hybrid Demucs).
 
-Uses torchaudio HDEMUCS when available. No Numba, no SoX.
+Hybrid Demucs from the vendored model (vendor/hdemucs): no torchaudio, Numba or SoX.
 Channel L/R lives on LC Audio Channel.
 """
 
@@ -33,29 +33,32 @@ def _fade_window(n, shape):
     return t
 
 
+_WEIGHTS = "models/hdemucs_high_trained.pt"  # torchaudio's HDEMUCS_HIGH_MUSDB_PLUS, the best Hybrid Demucs bundle
+_SR = 44100
+
+
 def _get_demucs():
+    """Hybrid Demucs built the way torchaudio's pipeline builds it, from the vendored model (vendor/hdemucs), so torchaudio
+    isn't needed. The weights sit where torchaudio keeps them, so an existing download is reused."""
     if "model" in _model_cache:
         return _model_cache["model"], _model_cache["sr"]
     import os
 
     import torch
-    import torchaudio
 
-    # HDEMUCS_HIGH_FINDLY never existed in torchaudio: MUSDB_PLUS is the best Hybrid Demucs bundle
-    bundle = torchaudio.pipelines.HDEMUCS_HIGH_MUSDB_PLUS
-    key = getattr(bundle, "_model_path", "")
-    if key:  # fetch it ourselves first so the download shows a toast and Stop cancels it
-        path = os.path.join(torch.hub.get_dir(), "torchaudio", *key.split("/"))
-        if not os.path.isfile(path):
-            from .lc_first_download import download
+    from .vendor.hdemucs import hdemucs_high
 
-            download(f"https://download.pytorch.org/torchaudio/{key}", path, "Hybrid Demucs", "320 MB")
-    model = bundle.get_model()
+    path = os.path.join(torch.hub.get_dir(), "torchaudio", *_WEIGHTS.split("/"))
+    if not os.path.isfile(path):  # a toast while it downloads, and Stop cancels it
+        from .lc_first_download import download
+
+        download(f"https://download.pytorch.org/torchaudio/{_WEIGHTS}", path, "Hybrid Demucs", "320 MB")
+    model = hdemucs_high(sources=["drums", "bass", "other", "vocals"])
+    model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
     model.eval()
-    sr = int(bundle.sample_rate)
     _model_cache["model"] = model
-    _model_cache["sr"] = sr
-    return model, sr
+    _model_cache["sr"] = _SR
+    return model, _SR
 
 
 def _resample(wave, sr, target):
@@ -82,7 +85,7 @@ class LCAudioSeparate:
                 "audio": (
                     "AUDIO",
                     {
-                        "tooltip": "Full mix. Split into four Hybrid Demucs stems: Bass, Drums, Other, Vocals. Mono is doubled to stereo first. Needs torchaudio; no Numba/SoX. Use LC Audio Channel if you only want L/R.",
+                        "tooltip": "Full mix. Split into four Hybrid Demucs stems: Bass, Drums, Other, Vocals. Mono is doubled to stereo first. The model (320 MB) downloads on first use. Use LC Audio Channel if you only want L/R.",
                     },
                 ),
                 "chunk_fade_shape": (
@@ -121,8 +124,8 @@ class LCAudioSeparate:
     CATEGORY = "LC AV/audio"
     DESCRIPTION = (
         "Hybrid Demucs four-stem split: Bass, Drums, Other, Vocals. "
-        "Same layout as common AudioSeparation nodes. Needs torchaudio "
-        "(HDEMUCS_HIGH_MUSDB_PLUS). No Numba/SoX. Chunk length/overlap trade VRAM vs seams."
+        "Same layout as common AudioSeparation nodes. The model (320 MB) downloads on first use. "
+        "Chunk length/overlap trade VRAM vs seams."
     )
 
     def separate(self, audio, chunk_fade_shape="linear", chunk_length=10.0, chunk_overlap=0.1):
@@ -144,8 +147,8 @@ class LCAudioSeparate:
             model, model_sr = _get_demucs()
         except Exception as e:
             raise RuntimeError(
-                "LC Audio Separate needs torchaudio Hybrid Demucs "
-                f"(HDEMUCS_HIGH_MUSDB_PLUS). Install failed or model download blocked: {e}"
+                "LC Audio Separate could not load Hybrid Demucs "
+                f"(the model download was blocked or the file is damaged): {e}"
             )
 
         work = _resample(wave.astype(np.float32), sr, model_sr)

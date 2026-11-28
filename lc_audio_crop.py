@@ -1,10 +1,27 @@
 """
 LC Audio Crop
 -------------
-Trim AUDIO by start_time / end_time strings (MM:SS), same as VRGDG_AudioCrop.
+Trim AUDIO by start_time / end_time strings (MM:SS). After a run the node shows the whole incoming audio as a
+waveform with start / end handles and a preview of the cut (web/lc_audio_crop.js); moving a handle reruns only
+this node, everything above it comes from the cache.
 """
 
-from .lc_av_media import audio_parts, make_audio
+import numpy as np
+
+from .lc_av_media import audio_parts, make_audio, preview_ui
+
+PEAKS = 400  # waveform columns sent to the node
+
+
+def _peaks(wave, n=PEAKS):
+    """Loudest absolute sample per column (all channels), 0-1, for the node's waveform."""
+    mono = np.abs(np.asarray(wave, dtype=np.float32)).max(axis=0)
+    if mono.size == 0:
+        return []
+    cols = np.array_split(mono, min(n, mono.size))
+    p = np.array([c.max() for c in cols], dtype=np.float32)
+    top = float(p.max()) or 1.0
+    return [round(float(v) / top, 3) for v in p]
 
 
 def _parse_timestamp(text) -> float:
@@ -56,7 +73,9 @@ class LCAudioCrop:
     RETURN_NAMES = ("audio",)
     FUNCTION = "crop"
     CATEGORY = "LC AV/audio"
-    DESCRIPTION = "Crop AUDIO from start_time to end_time (MM:SS), same layout as VRGDG_AudioCrop."
+    DESCRIPTION = ("Crop AUDIO from start_time to end_time (MM:SS). Run once and the whole incoming audio shows as a "
+                   "waveform: drag the handles to the part you want, preview / pause plays just that part, run again to "
+                   "keep it (only this node reruns).")
 
     def crop(self, audio, start_time="0:00", end_time="1:00"):
         wave, sr = audio_parts(audio)
@@ -72,7 +91,12 @@ class LCAudioCrop:
         b = min(n, b)
         if b < a:
             a, b = b, a
-        return (make_audio(wave[:, a:b], sr),)
+        out = make_audio(wave[:, a:b], sr)
+        # the whole incoming audio, for the node's waveform and preview (a temp file, gone with the temp folder)
+        ui = preview_ui(audio, prefix="lc_crop_full")
+        if not ui:
+            return (out,)
+        return {"ui": {"lc_full": ui["audio"], "lc_full_dur": [n / sr], "lc_peaks": [_peaks(wave)]}, "result": (out,)}
 
 
 NODE_CLASS_MAPPINGS = {

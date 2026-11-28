@@ -297,10 +297,10 @@
     }
   },
   "LCAudioSeparate": {
-    "description": "Hybrid Demucs による4ステム分離：Bass、Drums、Other、Vocals。一般的な AudioSeparation ノードと同じレイアウトです。torchaudio（HDEMUCS_HIGH_MUSDB_PLUS）が必要です。Numba/SoX は不要です。チャンク長/オーバーラップで VRAM とつなぎ目のトレードオフを調整します。",
+    "description": "Hybrid Demucs による4ステム分離：Bass、Drums、Other、Vocals。一般的な AudioSeparation ノードと同じレイアウトです。モデル（320 MB）は初回使用時にダウンロードされます。チャンク長/オーバーラップで VRAM とつなぎ目のトレードオフを調整します。",
     "inputs": {
       "audio": {
-        "tooltip": "フルミックスを、Hybrid Demucs の4つのステム(Bass、Drums、Other、Vocals)に分けます。モノラルは先にステレオに複製されます。torchaudio が必要で、Numba/SoX は不要です。L/R だけが必要なら LC Audio Channel を使ってください。"
+        "tooltip": "フルミックスを、Hybrid Demucs の4つのステム(Bass、Drums、Other、Vocals)に分けます。モノラルは先にステレオに複製されます。モデル（320 MB）は初回使用時にダウンロードされます。L/R だけが必要なら LC Audio Channel を使ってください。"
       },
       "chunk_fade_shape": {
         "tooltip": "重なり合うチャンク間のクロスフェードの形状。Linear が最も安全。half_sine はよりなめらか。logarithmic / exponential は、つなぎ目で次のチャンクに切り替わる速さを変えます。"

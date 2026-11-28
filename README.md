@@ -29,8 +29,7 @@ If you unzip a pack zip *inside* an existing clone, move the inner files up one 
 Restart ComfyUI. Console should print `[LC AV] total … nodes`.
 Hard-refresh the browser after a `web/` JS update.
 
-**Requirements:** ComfyUI’s Python (`torch`, `numpy`). Save Video needs **ffmpeg** on PATH.
-Audio Separate needs **torchaudio** (no Numba / SoX).
+**Requirements:** ComfyUI’s Python (`torch`, `numpy`), plus **pyworld** (LC Voice Shaper) and **imageio-ffmpeg** (an ffmpeg for the video nodes), both installed with the pack. An ffmpeg on PATH is used first when there is one.
 
 Optional example graph: `workflows/LC_AV Node Examples.json`  
 (BETA: examples only. Add nodes from the node menu; do not treat the graph as a production template.)
@@ -340,5 +339,6 @@ Third-party code inside this pack keeps its own license:
 - **`vendor/rife`:** RIFE model code (IFNet 4.7, 4.17, 4.26) from vs-rife (MIT, HolyWu), for hzwer's Practical-RIFE models (MIT). See `vendor/rife/UPSTREAM.txt`.
 - **`lc_dsp.py`:** beat, onset, pitch and time-stretch code ported from librosa 0.11 (ISC). Credits are in the file header.
 - **`vendor/mmh3_upscale`:** the MiniMax H3 latent upscaler from [Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler) (MIT, Copyright (c) 2026 bbaudio-2025). See `vendor/mmh3_upscale/LICENSE`.
+- **`vendor/hdemucs`:** Hybrid Demucs by Alexandre Défossez / Meta ([demucs](https://github.com/facebookresearch/demucs), MIT), the torch-only model file from torchaudio 2.11 (BSD 2-Clause), unchanged. See `vendor/hdemucs/UPSTREAM.md`.
 
 Models download on first use and keep their own licenses: Maya1 (Apache-2.0), SNAC 24 kHz (MIT), Whisper (MIT), ChatterBox (MIT), IndexTTS-2 (bilibili Model Use License Agreement). LC Foley's MMAudio weights are **CC BY-NC 4.0 (non-commercial)**; its CLIP (Apple DFN5B) has Apple's own license and the BigVGAN v2 vocoder is MIT. They are never bundled with this pack.

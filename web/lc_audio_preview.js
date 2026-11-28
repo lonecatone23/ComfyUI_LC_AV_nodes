@@ -86,7 +86,7 @@ function ensureBar(node) {
 
   const wrap = document.createElement("div");
   wrap.style.cssText =
-    "width:100%;max-width:100%;box-sizing:border-box;padding:4px 0 0 0;user-select:none;";
+    "width:100%;max-width:100%;box-sizing:border-box;padding:4px 6px 0 6px;user-select:none;"; // side padding keeps the end handles inside the node
 
   const track = document.createElement("div");
   track.style.cssText =
@@ -120,7 +120,7 @@ function ensureBar(node) {
 
   const label = document.createElement("div");
   label.style.cssText =
-    "font-size:10px;line-height:14px;color:#cfe;opacity:0.9;margin-top:3px;font-family:sans-serif;";
+    "font-size:10px;line-height:14px;height:14px;color:#cfe;opacity:0.9;margin-top:3px;font-family:sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
   label.textContent = "0:00 – 0:00";
 
   wrap.appendChild(track);
@@ -136,7 +136,7 @@ function ensureBar(node) {
   });
   widget.computeSize = function (width) {
     const w = Math.max(180, width || node.size?.[0] || 270);
-    return [w, 36];
+    return [w, 46]; // bar + one label line + a gap above the buttons
   };
 
   function bindDrag(el, which) {

@@ -108,5 +108,35 @@ class LCLoadVoice:
         return (cast, clip, name)
 
 
+def _register_clip_route():
+    """GET /lc_av/voice_clip?name=<picker value>: the clip the picker names, for the node's player. ComfyUI's player only
+    looks in the input folder, so a voice picked from models/voices (or the pack's test voices) played nothing. Only
+    files _path finds are served: the voice folders, then the input folder; no path outside them."""
+    try:
+        from aiohttp import web
+        from server import PromptServer
+    except Exception:
+        return
+    inst = getattr(PromptServer, "instance", None)
+    if inst is None:
+        return
+
+    async def _clip(request):
+        name = str(request.query.get("name", "")).replace("\\", "/").strip()
+        if not name or name.startswith("/") or ".." in name.split("/") or ":" in name:
+            return web.Response(status=400)
+        p = _path(name)
+        if not p or os.path.splitext(p)[1].lower() not in AUDIO_EXT + (".mp4", ".webm", ".mkv", ".aac"):
+            return web.Response(status=404)
+        return web.FileResponse(p)
+
+    try:
+        inst.routes.get("/lc_av/voice_clip")(_clip)
+    except Exception as e:
+        print(f"[LC AV] voice clip route: {e}")
+
+
+_register_clip_route()
+
 NODE_CLASS_MAPPINGS = {"LCLoadVoice": LCLoadVoice}
 NODE_DISPLAY_NAME_MAPPINGS = {"LCLoadVoice": "LC Load Voice 🎙️"}

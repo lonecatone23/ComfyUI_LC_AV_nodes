@@ -44,6 +44,7 @@ const COLORS = {
     LCH3Make: { color: "#1a5a7a", bgcolor: "#1a5a7a" },
     LCH3StoryCardPrompt: { color: "#1a5a7a", bgcolor: "#1a5a7a" },
     LCH3SaveToStory: { color: "#1a5a7a", bgcolor: "#1a5a7a" },
+    LCH3ShotCard: { color: "#1a5a7a", bgcolor: "#1a5a7a" },
     LCAudioBeats: { color: "#2a6a6a", bgcolor: "#2a6a6a" },
     LCAudioJoin: { color: "#2a6a6a", bgcolor: "#2a6a6a" },
     LCAudioLeveler: { color: "#2a6a6a", bgcolor: "#2a6a6a" },
@@ -62,6 +63,7 @@ const COLORS = {
     LCVoiceShape: { color: "#2a6a6a", bgcolor: "#2a6a6a" },
     LCVoiceClean: { color: "#2a6a6a", bgcolor: "#2a6a6a" },
     LCVoiceMatch: { color: "#2a6a6a", bgcolor: "#2a6a6a" },
+    LCVoiceChanger: { color: "#2a6a6a", bgcolor: "#2a6a6a" },
     LCEmotionMix: { color: "#2a6a6a", bgcolor: "#2a6a6a" },
     LCDialogue: { color: "#2a6a6a", bgcolor: "#2a6a6a" },
 };

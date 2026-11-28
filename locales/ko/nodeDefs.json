@@ -297,10 +297,10 @@
     }
   },
   "LCAudioSeparate": {
-    "description": "Hybrid Demucs 4스템 분리: Bass, Drums, Other, Vocals. 일반적인 AudioSeparation 노드와 같은 구성입니다. torchaudio(HDEMUCS_HIGH_MUSDB_PLUS)가 필요합니다. Numba/SoX는 필요 없습니다. 청크 길이/오버랩으로 VRAM과 이음매를 맞바꿉니다.",
+    "description": "Hybrid Demucs 4스템 분리: Bass, Drums, Other, Vocals. 일반적인 AudioSeparation 노드와 같은 구성입니다. 모델(320 MB)은 처음 사용할 때 다운로드됩니다. 청크 길이/오버랩으로 VRAM과 이음매를 맞바꿉니다.",
     "inputs": {
       "audio": {
-        "tooltip": "전체 믹스. Hybrid Demucs 스템 4개로 나눕니다: Bass, Drums, Other, Vocals. 모노는 먼저 스테레오로 복제됩니다. torchaudio 필요, Numba/SoX 불필요. L/R만 필요하면 LC Audio Channel을 사용하세요."
+        "tooltip": "전체 믹스. Hybrid Demucs 스템 4개로 나눕니다: Bass, Drums, Other, Vocals. 모노는 먼저 스테레오로 복제됩니다. 모델(320 MB)은 처음 사용할 때 다운로드됩니다. L/R만 필요하면 LC Audio Channel을 사용하세요."
       },
       "chunk_fade_shape": {
         "tooltip": "겹치는 chunk 사이의 crossfade 형태입니다. Linear가 가장 안전합니다. half_sine은 더 부드럽습니다. logarithmic / exponential은 이음새에서 다음 chunk가 이어받는 속도를 바꿉니다."

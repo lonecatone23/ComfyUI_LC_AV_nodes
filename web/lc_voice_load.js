@@ -7,9 +7,20 @@
  *    until you pick a different file. Loading a saved workflow never renames anything.
  */
 import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
 
 const stem = (v) => String(v || "").replace(/\\/g, "/").split("/").pop().replace(/\.[^.]+$/, "").trim();
 const W = (node, name) => (node.widgets || []).find((w) => w.name === name);
+
+/** ComfyUI's player only looks in the input folder: point it at the clip the picker names, wherever it lives (a voice
+ * in models/voices, a pack test voice or an input file), through LC AV's /lc_av/voice_clip. */
+function setPlayer(node) {
+  const v = W(node, "audio")?.value;
+  const el = W(node, "audioUI")?.element;
+  if (!el || !v || String(v).startsWith("(")) return;
+  const url = api.apiURL(`/lc_av/voice_clip?name=${encodeURIComponent(v)}`);
+  if (el.getAttribute("src") !== url) el.setAttribute("src", url);
+}
 
 function hook(node) {
   const pick = W(node, "audio");
@@ -20,6 +31,7 @@ function hook(node) {
   const prev = pick.callback;
   pick.callback = function (v, ...rest) {
     const r = prev?.apply(this, [v, ...rest]);
+    setPlayer(node); // after ComfyUI's own callback, which points the player at the input folder
     if (pick.value !== last) {
       last = pick.value;
       const s = stem(pick.value);
@@ -56,6 +68,7 @@ app.registerExtension({
         if (s && !s.startsWith("(")) nameW.value = s;
       }
       hook(this);
+      setTimeout(() => setPlayer(this), 0); // ComfyUI sets the player's first source after this
       return r;
     };
     const configure = nodeType.prototype.onConfigure;
@@ -68,6 +81,7 @@ app.registerExtension({
         clearInterval(this._lcVoicePoll);
         if (pick) hook(this);
       }
+      setTimeout(() => setPlayer(this), 0); // a loaded workflow: the saved pick, from its own folder
       return r;
     };
     const removed = nodeType.prototype.onRemoved;

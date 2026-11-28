@@ -297,10 +297,10 @@
     }
   },
   "LCAudioSeparate": {
-    "description": "Hybrid Demucs 四轨分离：Bass、Drums、Other、Vocals。布局与常见的 AudioSeparation 节点相同。需要 torchaudio (HDEMUCS_HIGH_MUSDB_PLUS)。不需要 Numba/SoX。分块长度/重叠在 VRAM 与接缝之间权衡。",
+    "description": "Hybrid Demucs 四轨分离：Bass、Drums、Other、Vocals。布局与常见的 AudioSeparation 节点相同。模型（320 MB）首次使用时下载。分块长度/重叠在 VRAM 与接缝之间权衡。",
     "inputs": {
       "audio": {
-        "tooltip": "完整混音。拆分为四个 Hybrid Demucs 分轨：Bass、Drums、Other、Vocals。单声道会先复制为立体声。需要 torchaudio；不需要 Numba/SoX。如果只想要 L/R，请用 LC Audio Channel。"
+        "tooltip": "完整混音。拆分为四个 Hybrid Demucs 分轨：Bass、Drums、Other、Vocals。单声道会先复制为立体声。模型（320 MB）首次使用时下载。如果只想要 L/R，请用 LC Audio Channel。"
       },
       "chunk_fade_shape": {
         "tooltip": "重叠 chunk 之间的 crossfade 形状。Linear 最稳妥。half_sine 更平滑。logarithmic / exponential 改变下一个 chunk 在接缝处接管的快慢。"
