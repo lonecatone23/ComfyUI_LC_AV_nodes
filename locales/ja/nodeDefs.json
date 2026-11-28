@@ -202,6 +202,10 @@
     "inputs": {
       "path": {
         "tooltip": "動画ファイル: フルパス、または ComfyUI の output または input フォルダー内のパス。LC H3 Make の video をここにつなぎます。"
+      },
+      "audio_only": {
+        "name": "audio_only",
+        "tooltip": "オン：音声トラック全体と中央の 1 フレームだけを読み込みます。動画から声を取り出すとき用です。全フレームの代わりに数 MB の RAM で済みます（26 秒 1696 x 928 のクリップで約 24 GB）。"
       }
     },
     "outputs": {
@@ -215,7 +219,7 @@
         "tooltip": "ファイルのフレームレートです。"
       },
       "3": {
-        "tooltip": "読み込まれたフレーム数。"
+        "tooltip": "動画の総フレーム数（audio_only がオンのときも）。"
       }
     }
   },

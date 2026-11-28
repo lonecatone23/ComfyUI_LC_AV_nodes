@@ -79,6 +79,16 @@ def _fetch(name):
     return path
 
 
+def unload():
+    _models.clear()
+    try:
+        import comfy.model_management as mm
+
+        mm.soft_empty_cache()
+    except Exception:
+        pass
+
+
 def _device(device):
     import torch
 
@@ -185,3 +195,8 @@ class LCTranscribe:
 
 NODE_CLASS_MAPPINGS = {"LCTranscribe": LCTranscribe}
 NODE_DISPLAY_NAME_MAPPINGS = {"LCTranscribe": "LC Transcribe 📝"}
+
+
+from .lc_av_vram import register as _register  # noqa: E402
+
+_register("Whisper", unload)

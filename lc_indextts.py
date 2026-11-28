@@ -144,6 +144,10 @@ def load(model="local:IndexTTS-2", low_vram=False, device=None):
     if _cache.get("key") == key:
         return _cache["engine"]
     unload()
+    if str(device).startswith("cuda"):
+        from .lc_av_vram import make_room
+
+        make_room("IndexTTS-2", 6.0)  # about 5 GB of weights plus room to speak
     paths = {k: aux_folder(k, main) for k in AUX}
     from .vendor.indextts.infer_v2 import IndexTTS2
 
@@ -165,6 +169,11 @@ def unload():
         mm.soft_empty_cache()
     except Exception:
         pass
+
+
+from .lc_av_vram import register as _register  # noqa: E402
+
+_register("IndexTTS-2", unload)
 
 
 def _mono(audio):

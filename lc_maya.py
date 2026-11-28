@@ -76,6 +76,10 @@ def _load(device):
             _cache["parked"] = False
         return _cache["tok"], _cache["model"], _cache["snac"]
     _cache.clear()
+    if str(device).startswith("cuda"):
+        from .lc_av_vram import make_room
+
+        make_room("Maya1", 7.0)  # about 6.6 GB of weights in bf16
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     from .vendor.snac import SNAC
@@ -121,6 +125,11 @@ def unload():
         mm.soft_empty_cache()
     except Exception:
         pass
+
+
+from .lc_av_vram import register as _register  # noqa: E402
+
+_register("Maya1", unload)
 
 
 def _decode(tokens, snac, device):

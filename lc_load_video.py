@@ -106,6 +106,18 @@ def read_frames(path, info):
     return out
 
 
+def read_one_frame(path, info, at):
+    """One frame at `at` seconds as IMAGE [1, H, W, 3]: ffmpeg seeks to it and decodes only that frame."""
+    w, h = info["width"], info["height"]
+    raw = subprocess.run([_ffmpeg_bin(), "-v", "error", "-ss", f"{max(0.0, at):.3f}", "-i", path, "-frames:v", "1",
+                          "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True).stdout
+    if len(raw) < w * h * 3 and at > 0:  # past the last keyframe or a short file: take the first frame
+        return read_one_frame(path, info, 0.0)
+    if len(raw) < w * h * 3:
+        raise ValueError(f"[LC Load Video] Could not read a frame from {path}.")
+    return torch.frombuffer(bytearray(raw[:w * h * 3]), dtype=torch.uint8).view(1, h, w, 3).float().div_(255.0)
+
+
 def read_audio(path, info):
     """AUDIO {waveform [1, C, S], sample_rate} or None when the file has no sound."""
     if not info["sample_rate"]:
@@ -137,27 +149,33 @@ class LCLoadVideo:
                 "path": ("STRING", {"default": "", "tooltip": "A video file: a full path, or a path inside ComfyUI's output or input folder. "
                                                               "Wire LC H3 Make's video here."}),
             },
+            "optional": {
+                "audio_only": ("BOOLEAN", {"default": False, "label_on": "audio + middle frame", "label_off": "every frame",
+                                           "tooltip": "On: the whole soundtrack and only the middle frame, for pulling a "
+                                                      "voice out of a video. Uses a few MB of RAM in place of every frame "
+                                                      "(a 26 s 1696 x 928 clip is about 24 GB)."}),
+            },
         }
 
     RETURN_TYPES = ("IMAGE", "AUDIO", "FLOAT", "INT")
     RETURN_NAMES = ("images", "audio", "fps", "frame_count")
     OUTPUT_TOOLTIPS = ("Every frame, at the file's own size.", "The sound (silence as long as the video when the file has none).",
-                       "The file's frame rate.", "How many frames were read.")
+                       "The file's frame rate.", "How many frames the video has (with audio_only on too).")
     FUNCTION = "load"
     CATEGORY = "LC AV/io"
     DESCRIPTION = ("Loads a video file exactly as it is: every frame at its own size, its sound and its frame rate. No resizing, "
                    "frame skipping or trimming. Streams through ffmpeg with a progress bar, and Cancel works.")
 
     @classmethod
-    def IS_CHANGED(cls, path):
+    def IS_CHANGED(cls, path, audio_only=False):
         p = _resolve(path)
         try:
             st = os.stat(p)
-            return f"{p}|{st.st_size}|{st.st_mtime}"
+            return f"{p}|{st.st_size}|{st.st_mtime}|{bool(audio_only)}"
         except OSError:
             return p
 
-    def load(self, path):
+    def load(self, path, audio_only=False):
         if not (path or "").strip():
             raise ValueError("[LC Load Video] No video path came in. If it is wired to LC H3 Make, turn Make on: with "
                              "every shot made it just hands over the finished movie, nothing renders again.")
@@ -165,15 +183,21 @@ class LCLoadVideo:
         if not os.path.isfile(p):
             raise FileNotFoundError(f"[LC Load Video] File not found: {path}")
         info = probe(p)
-        images = read_frames(p, info)
+        if audio_only:
+            images = read_one_frame(p, info, info["duration"] / 2.0)
+            count = info["frames"]
+        else:
+            images = read_frames(p, info)
+            count = int(images.shape[0])
         audio = read_audio(p, info)
         sound = audio is not None
         if not sound:  # no sound: silence as long as the video, so audio nodes after it get a real AUDIO, not None
-            n = max(1, int(round(images.shape[0] / float(info["fps"]) * 48000)))
+            n = max(1, int(round(count / float(info["fps"]) * 48000)))
             audio = {"waveform": torch.zeros(1, 2, n), "sample_rate": 48000}
-        print(f"[LC Load Video] {os.path.basename(p)}: {images.shape[0]} frames, {info['width']} x {info['height']}, "
+        what = "middle frame only (audio_only)" if audio_only else f"{count} frames"
+        print(f"[LC Load Video] {os.path.basename(p)}: {what}, {info['width']} x {info['height']}, "
               f"{info['fps']:g} fps, {'sound' if sound else 'no sound (silent track)'}")
-        return {"ui": {"images": [_thumb(images[0])]}, "result": (images, audio, float(info["fps"]), int(images.shape[0]))}
+        return {"ui": {"images": [_thumb(images[0])]}, "result": (images, audio, float(info["fps"]), count)}
 
 
 def _view_info(path):

@@ -68,6 +68,11 @@ def unload():
         pass
 
 
+from .lc_av_vram import register as _register  # noqa: E402
+
+_register("Voice Changer", unload)
+
+
 def _mono(audio):
     wave, sr = audio_parts(audio)
     if wave is None or sr <= 0 or wave.size == 0:
@@ -130,6 +135,10 @@ class LCVoiceChanger:
             raise ValueError("LC Voice Changer: voice has no sound.")
         t0 = time.time()
         device = mm.get_torch_device()
+        if getattr(device, "type", str(device)) == "cuda":
+            from .lc_av_vram import make_room
+
+            make_room("Voice Changer", 3.5)  # 1 GB of weights; long clips need the rest while it works
         m = _model(device)
         ref24 = resample(ref, rsr, GEN_SR)[:REF_SECONDS * GEN_SR]
         cur = resample(x, sr, S3_SR)

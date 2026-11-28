@@ -202,6 +202,10 @@
     "inputs": {
       "path": {
         "tooltip": "비디오 파일: 전체 경로, 또는 ComfyUI의 output 또는 input 폴더 안의 경로. LC H3 Make의 video를 여기에 연결하세요."
+      },
+      "audio_only": {
+        "name": "audio_only",
+        "tooltip": "켜기: 전체 사운드트랙과 가운데 프레임 하나만 불러옵니다. 영상에서 목소리를 뽑을 때 씁니다. 모든 프레임 대신 몇 MB의 RAM만 씁니다(26초 1696 x 928 클립은 약 24 GB)."
       }
     },
     "outputs": {
@@ -215,7 +219,7 @@
         "tooltip": "파일의 frame rate."
       },
       "3": {
-        "tooltip": "읽은 프레임 수."
+        "tooltip": "영상의 전체 프레임 수(audio_only를 켜도 동일)."
       }
     }
   },

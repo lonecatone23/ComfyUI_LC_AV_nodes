@@ -202,6 +202,10 @@
     "inputs": {
       "path": {
         "tooltip": "视频文件：完整路径，或 ComfyUI output 或 input 文件夹内的路径。把 LC H3 Make 的 video 接到这里。"
+      },
+      "audio_only": {
+        "name": "audio_only",
+        "tooltip": "开启：完整音轨，只取中间一帧，用于从视频里提取人声。只占几 MB 内存，而不是每一帧（26 秒 1696 x 928 的视频约 24 GB）。"
       }
     },
     "outputs": {
@@ -215,7 +219,7 @@
         "tooltip": "文件的帧率。"
       },
       "3": {
-        "tooltip": "读取了多少帧。"
+        "tooltip": "视频的总帧数（开启 audio_only 时也是）。"
       }
     }
   },
