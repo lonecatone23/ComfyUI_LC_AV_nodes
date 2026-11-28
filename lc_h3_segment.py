@@ -191,7 +191,7 @@ def _resolve_index(plan: dict, index: int) -> int:
 
 def _latent_tail(path: str, frames: int, width: int, height: int) -> dict | None:
     """The previous segment's tail sliced straight out of its saved latent, video and audio, instead of the mp4 -> VAE
-    round trip (idea from NikoDemon80's H3 Motion Context). None = no usable latent: use the mp4 tail."""
+    round trip. None = no usable latent: use the mp4 tail."""
     from comfy.ldm.minimax.model import FRAME_PER_TOKEN, FRAME_RESCALE
     if not os.path.exists(path):
         return None
@@ -422,7 +422,7 @@ def _smooth_light(win: np.ndarray, size: int = 9) -> np.ndarray:
 
 def _repair_pin(plan: dict, folder: str, i: int, make: str, redo_after: str, frame_count: int, ovl: int, cont: bool,
                 width: int, height: int, vae, audio_vae):
-    """Repair in place (the idea of H3-Continuous's Repair Segment): redoing one saved segment with "repair (keep
+    """Repair in place: redoing one saved segment with "repair (keep
     its ending)" while the next one already continues from it pins the redo's ending to the old ending, video and sound,
     so the next segment still joins and nothing after it has to be made again. -> (keyframe, note) or None."""
     shots = plan.get("shots") or []

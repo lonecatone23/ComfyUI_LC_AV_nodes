@@ -339,5 +339,6 @@ Third-party code inside this pack keeps its own license:
 - **`vendor/mmaudio`:** MMAudio inference code (MIT, Sony Research), with BigVGAN v2 (MIT, NVIDIA), Synchformer (MIT, Vladimir Iashin) and the CLIP parts of OpenCLIP (MIT), taken from the original repositories. See `vendor/mmaudio/UPSTREAM.md`.
 - **`vendor/rife`:** RIFE model code (IFNet 4.7, 4.17, 4.26) from vs-rife (MIT, HolyWu), for hzwer's Practical-RIFE models (MIT). See `vendor/rife/UPSTREAM.txt`.
 - **`lc_dsp.py`:** beat, onset, pitch and time-stretch code ported from librosa 0.11 (ISC). Credits are in the file header.
+- **`vendor/mmh3_upscale`:** the MiniMax H3 latent upscaler from [Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler) (MIT, Copyright (c) 2026 bbaudio-2025). See `vendor/mmh3_upscale/LICENSE`.
 
 Models download on first use and keep their own licenses: Maya1 (Apache-2.0), SNAC 24 kHz (MIT), Whisper (MIT), ChatterBox (MIT), IndexTTS-2 (bilibili Model Use License Agreement). LC Foley's MMAudio weights are **CC BY-NC 4.0 (non-commercial)**; its CLIP (Apple DFN5B) has Apple's own license and the BigVGAN v2 vocoder is MIT. They are never bundled with this pack.

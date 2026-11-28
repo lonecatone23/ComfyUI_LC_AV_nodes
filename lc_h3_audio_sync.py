@@ -9,7 +9,6 @@ that fits it.
 
 The track is fitted in the waveform, not the latent: a zero audio latent isn't silence (it decodes to a tone or
 hiss), real zeros are. Numbers from comfy_extras/nodes_minimax_h3.py: 24 fps, 40 audio latent frames per second.
-Idea from Pixaroma's H3 Audio Sync (ComfyUI-Pixaroma, MIT); written for LC_AV.
 """
 from __future__ import annotations
 
