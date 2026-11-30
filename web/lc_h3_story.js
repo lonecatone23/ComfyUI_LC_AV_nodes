@@ -294,6 +294,99 @@ function picFromDrop(dt) {
   }
 }
 
+/** 🎙 Pick a recorded line for shot i: clips saved under output/audio (LC Save Audio), or an upload. The clip is
+ * copied into the project's folder with its silence trimmed; its transcript fills an empty line box. */
+function openLinePicker(node, d, i, save) {
+  document.querySelector(".lcst-pick")?.remove();
+  const box = document.createElement("div");
+  box.className = "lcst-pick";
+  box.innerHTML = `<div class="lcst-pick-top"><b style="color:#eb4">🎙 Pick the recorded line</b>
+      <span class="lcst-tip">Clips saved in output/audio. The transcript next to a clip fills the line box.</span>
+      <button class="lcst-b" data-up>⬆ Upload…</button>
+      <input data-find placeholder="filter by name or words" style="background:#1e1e1e;color:#ddd;border:1px solid #444;border-radius:4px;padding:3px 5px;width:200px">
+      <span style="flex:1"></span><button class="lcst-b" data-close>✕</button></div>
+    <div data-list style="flex:1;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:4px"></div>`;
+  document.body.appendChild(box);
+  const list = box.querySelector("[data-list]");
+  const close = () => box.remove();
+  let player = null;
+  const pick = async (where, path) => {
+    list.innerHTML = `<span class="lcst-tip">Copying the clip into the project…</span>`;
+    try {
+      const r = await api.fetchApi("/lc_h3/story/line_pick", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: d.project, where, path }) }).then((x) => x.json());
+      if (r.error) throw new Error(r.error);
+      const shot = d.shots[i];
+      shot.line_audio = r.slot;
+      if (!String(shot.line || "").trim() && r.text) shot.line = r.text;
+      const names = (d.cast || []).map((c) => String(c.name || "").trim()).filter(Boolean);
+      if (!shot.speaker && r.speaker && names.includes(r.speaker)) shot.speaker = r.speaker;
+      player?.pause();
+      close();
+      save(true);
+      status(node, `🎙 Shot ${i + 1}: ${r.slot.seconds} s recorded line.` + (r.text && String(shot.line).trim() !== r.text.trim()
+        ? " The line box differs from the clip's transcript: keep the words the clip says." : ""));
+    } catch (e) {
+      list.innerHTML = `<span class="lcst-stop">${esc(e.message)}</span>`;
+    }
+  };
+  const load = async () => {
+    list.innerHTML = `<span class="lcst-tip">loading…</span>`;
+    try {
+      const j = await api.fetchApi(`/lc_h3/story/line_files?t=${Date.now()}`).then((r) => r.json());
+      if (j.error) throw new Error(j.error);
+      const want = (box.querySelector("[data-find]").value || "").toLowerCase();
+      list.innerHTML = "";
+      for (const f of j.files || []) {
+        if (want && !`${f.path} ${f.speaker} ${f.text}`.toLowerCase().includes(want)) continue;
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:8px;align-items:center;padding:4px 6px;border:1px solid #333;border-radius:4px;cursor:pointer";
+        row.title = `${f.path}\nClick to use it`;
+        row.innerHTML = `<button class="lcst-b" data-play title="Listen">▶</button>
+          <span style="color:#eb4;min-width:180px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</span>
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.speaker ? `<b>${esc(f.speaker)}:</b> ` : ""}${esc(f.text || "(no transcript)")}</span>`;
+        row.onmouseenter = () => (row.style.borderColor = "#eb4");
+        row.onmouseleave = () => (row.style.borderColor = "#333");
+        row.querySelector("[data-play]").onclick = (e) => {
+          e.stopPropagation();
+          player?.pause();
+          const parts = f.path.split("/");
+          player = new Audio(viewURL({ type: "output", filename: parts.pop(), subfolder: parts.join("/") }));
+          player.play().catch(() => {});
+        };
+        row.onclick = () => pick("output", f.path);
+        list.appendChild(row);
+      }
+      if (!list.children.length) list.innerHTML = `<span class="lcst-tip">No clips in output/audio yet. Save one with LC Save Audio (with a transcript), or upload.</span>`;
+    } catch (e) {
+      list.innerHTML = `<span class="lcst-stop">${esc(e.message)}</span>`;
+    }
+  };
+  let findT = 0;
+  box.querySelector("[data-find]").oninput = () => {
+    clearTimeout(findT);
+    findT = setTimeout(load, 250);
+  };
+  box.addEventListener("keydown", (e) => e.stopPropagation(), true);
+  box.querySelector("[data-close]").onclick = () => (player?.pause(), close());
+  box.querySelector("[data-up]").onclick = () => {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = "audio/*";
+    inp.onchange = async () => {
+      if (!inp.files?.[0]) return;
+      try {
+        const up = await upload(inp.files[0], d.project);
+        await pick("input", `${up.subfolder ? up.subfolder + "/" : ""}${up.filename}`);
+      } catch (e) {
+        list.innerHTML = `<span class="lcst-stop">${esc(e.message)}</span>`;
+      }
+    };
+    inp.click();
+  };
+  load();
+}
+
 function openPicker(node, onPick, accept = "image/*", libCat = "") {
   document.querySelector(".lcst-pick")?.remove();
   const box = document.createElement("div");
@@ -1992,6 +2085,10 @@ function render(node) {
           <select data-s="${i}" data-f="speaker" style="width:100px" title="Who says the line. (V.O.) = voiceover: heard off screen, lips closed">${opts(["", ...names, ...names.map((n) => n + " (V.O.)")], s.speaker || "", { "": "no line" })}</select>
           <input data-s="${i}" data-f="line" value="${esc(s.line)}" placeholder="The line, word for word" style="flex:1">
           <span class="lcst-tip" data-wc="${i}">${words(s.line) ? words(s.line) + " words" : ""}</span>
+          <button class="lcst-b${s.line_audio?.filename ? " on" : ""}" data-rec="${i}"${lk} title="${esc(s.line_audio?.filename
+            ? `Recorded line: ${s.line_audio.filename} (${s.line_audio.seconds} s). Make locks it into the sound when the shot says the line, so the mouth moves to your voice. Click to change.`
+            : "Recorded line (optional): pick a clip you made in Voice Studio. Make puts it in the sound at the second the line is said, and the shot's length fits it.")}">🎙${s.line_audio?.filename ? " " + Number(s.line_audio.seconds || 0).toFixed(1) + " s" : ""}</button>
+          ${s.line_audio?.filename ? `<button class="lcst-b" data-norec="${i}"${lk} title="Remove the recorded line (H3 speaks the line itself again)">×</button>` : ""}
         </div>
         <div class="lcst-row">
           ${slotHTML(s.start, `data-start="${i}" title="${esc(s.start?.filename ? `Start frame: ${s.start.filename}\nClick to change, or drop a picture here` : "Start frame (cuts only): the first frame, kept exactly. The one way to get a background exactly: e.g. the person in front of this shot's 360 view (saved in the project's views folder).")}"`, "🖼 start").replace('class="lcst-slot"', `class="lcst-slot sm${rs ? " lcst-lock" : ""}"`).replace('<button class="x" data-clr>×</button>', REDO)}
@@ -2256,6 +2353,11 @@ function render(node) {
       }
     };
     inp.click();
+  }));
+  q("[data-rec]").forEach((b) => (b.onclick = () => openLinePicker(node, d, Number(b.dataset.rec), save)));
+  q("[data-norec]").forEach((b) => (b.onclick = () => {
+    d.shots[Number(b.dataset.norec)].line_audio = null;
+    save(true);
   }));
   q("[data-novoice]").forEach((b) => (b.onclick = () => {
     d.cast[Number(b.dataset.novoice)].voice = null;

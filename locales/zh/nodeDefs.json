@@ -529,7 +529,7 @@
     }
   },
   "LCH3Story": {
-    "description": "整部影片都在一个节点上：演员、地点和镜头。每个镜头显示它的文本，可以阅读和修改；制作镜头时，LC H3 Make 会在外面加上人物、图片和声音。在 output/LC_H3/<project>/ 中保存 story.json 和 plan.json。",
+    "description": "整部影片都在一个节点上：演员、地点和镜头。每个镜头显示它的文本，可以阅读和修改；制作镜头时，LC H3 Make 会在外面加上人物、图片和声音。在 output/LC_H3/<project>/ 中保存 story.json 和 plan.json。镜头的 🎙 按钮可以把录好的台词（Voice Studio）锁进它的声音里。",
     "inputs": {
       "story": {
         "tooltip": "演员、地点和镜头的 JSON。在节点上填写即可。"
@@ -543,7 +543,7 @@
         "tooltip": "供 LC H3 Make 使用：每个镜头一个片段。"
       },
       "1": {
-        "tooltip": "演员和地点图片，用于 LC H3 Make 的 refs。"
+        "tooltip": "演员和地点的图片、声音和录好的台词，用于 LC H3 Make 的 refs。"
       },
       "2": {
         "tooltip": "项目文件夹名称。"
@@ -956,6 +956,27 @@
       },
       "script": {
         "tooltip": "这个声音要读的内容。每个脚本都在一次录音里经历多种情绪，所以这个声音的每个克隆都带有这种起伏。Custom 读下面的文本框：每一两句保留一个情绪标签，否则声音会很平淡。"
+      },
+      "sex": {
+        "tooltip": "女声或男声。"
+      },
+      "age": {
+        "tooltip": "这个人听起来多大年纪。"
+      },
+      "accent": {
+        "tooltip": "这个人听起来来自哪里。"
+      },
+      "pitch": {
+        "tooltip": "声音的高低。"
+      },
+      "timbre": {
+        "tooltip": "声音的质感。smooth 和 warm 干净；gravelly 和 raspy 粗糙。"
+      },
+      "intensity": {
+        "tooltip": "情绪表现得有多强烈。"
+      },
+      "pacing": {
+        "tooltip": "这个人说话有多快。"
       }
     },
     "outputs": {

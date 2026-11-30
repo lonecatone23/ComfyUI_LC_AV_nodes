@@ -529,7 +529,7 @@
     }
   },
   "LCH3Story": {
-    "description": "영화 전체를 노드 하나에: 캐스트, 장소, 샷. 각 샷의 문장을 읽고 고칠 수 있고, 샷을 만들 때 LC H3 Make가 인물, 그림, 소리를 그 둘레에 더합니다. output/LC_H3/<project>/에 story.json과 plan.json을 저장합니다.",
+    "description": "영화 전체를 노드 하나에: 캐스트, 장소, 샷. 각 샷의 문장을 읽고 고칠 수 있고, 샷을 만들 때 LC H3 Make가 인물, 그림, 소리를 그 둘레에 더합니다. output/LC_H3/<project>/에 story.json과 plan.json을 저장합니다. 샷의 🎙 버튼은 녹음한 대사(Voice Studio)를 그 소리에 고정합니다.",
     "inputs": {
       "story": {
         "tooltip": "캐스트, 장소, 샷을 담은 JSON. 노드에서 채우세요."
@@ -543,7 +543,7 @@
         "tooltip": "LC H3 Make용: 샷마다 세그먼트 하나."
       },
       "1": {
-        "tooltip": "캐스트와 장소 그림, LC H3 Make의 refs용."
+        "tooltip": "캐스트와 장소 그림, 목소리와 녹음한 대사, LC H3 Make의 refs용."
       },
       "2": {
         "tooltip": "프로젝트 폴더 이름."
@@ -956,6 +956,27 @@
       },
       "script": {
         "tooltip": "이 목소리가 읽을 내용. 모든 스크립트는 한 테이크 안에서 여러 감정을 거치므로, 이 목소리의 모든 클론이 그 폭을 물려받습니다. Custom은 아래 상자를 읽습니다: 한두 문장마다 감정 태그를 남기지 않으면 목소리가 밋밋해집니다."
+      },
+      "sex": {
+        "tooltip": "여성 또는 남성 목소리."
+      },
+      "age": {
+        "tooltip": "그 사람이 몇 살처럼 들리는지."
+      },
+      "accent": {
+        "tooltip": "그 사람이 어디 출신처럼 들리는지."
+      },
+      "pitch": {
+        "tooltip": "목소리의 높낮이."
+      },
+      "timbre": {
+        "tooltip": "목소리의 질감. smooth와 warm은 깨끗하고, gravelly와 raspy는 거칩니다."
+      },
+      "intensity": {
+        "tooltip": "감정이 얼마나 강하게 드러나는지."
+      },
+      "pacing": {
+        "tooltip": "그 사람이 말하는 속도."
       }
     },
     "outputs": {

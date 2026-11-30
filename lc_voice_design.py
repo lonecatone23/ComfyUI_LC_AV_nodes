@@ -128,15 +128,15 @@ class LCVoiceDesign:
                                           "voice_name and audio into LC Save Audio to keep it as "
                                           "models/voices/<name>.wav, or into LC Load Voice for this run only."}),
                 "preset": (list(PRESETS), {"default": "Custom", "tooltip": PRESET_TIP}),
-                "sex": (SEXES, {"default": "Female"}),
-                "age": (AGES, {"default": "20s"}),
-                "accent": (ACCENTS, {"default": "American"}),
-                "pitch": (PITCHES, {"default": "normal"}),
-                "timbre": (TIMBRES, {"default": "smooth"}),
+                "sex": (SEXES, {"default": "Female", "tooltip": "Female or male voice."}),
+                "age": (AGES, {"default": "20s", "tooltip": "How old the person sounds."}),
+                "accent": (ACCENTS, {"default": "American", "tooltip": "Where the person sounds like they're from."}),
+                "pitch": (PITCHES, {"default": "normal", "tooltip": "How high or low the voice sits."}),
+                "timbre": (TIMBRES, {"default": "smooth", "tooltip": "The texture of the voice. Smooth and warm are clean; gravelly and raspy are rough."}),
                 "tone": (TONES, {"default": "energetic", "tooltip": "How lively the person is. Energetic gives the "
                                  "most range to clone from; calm gives a flat voice."}),
-                "intensity": (INTENSITIES, {"default": "medium"}),
-                "pacing": (PACINGS, {"default": "conversational"}),
+                "intensity": (INTENSITIES, {"default": "medium", "tooltip": "How strongly the feelings come through."}),
+                "pacing": (PACINGS, {"default": "conversational", "tooltip": "How fast the person talks."}),
                 "script": (list(SCRIPTS), {"default": "Range", "tooltip": "What the voice reads. Each script moves "
                            "through feelings in one take, so every clone of the voice gets that range. Custom reads "
                            "the box below: keep a feeling tag every sentence or two, or the voice comes out flat."}),

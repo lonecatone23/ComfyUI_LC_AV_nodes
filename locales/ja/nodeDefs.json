@@ -529,7 +529,7 @@
     }
   },
   "LCH3Story": {
-    "description": "映画全体を1つのノードで：キャスト、場所、ショット。各ショットの文章を読んで編集でき、ショットを作るときに LC H3 Make が人物、画像、音をその周りに加えます。output/LC_H3/<project>/ に story.json と plan.json を保存します。",
+    "description": "映画全体を1つのノードで：キャスト、場所、ショット。各ショットの文章を読んで編集でき、ショットを作るときに LC H3 Make が人物、画像、音をその周りに加えます。output/LC_H3/<project>/ に story.json と plan.json を保存します。ショットの 🎙 ボタンで、録音したセリフ（Voice Studio）をその音声に固定できます。",
     "inputs": {
       "story": {
         "tooltip": "キャスト、場所、ショットの JSON。ノード上で記入します。"
@@ -543,7 +543,7 @@
         "tooltip": "LC H3 Make 用：ショットごとに1セグメント。"
       },
       "1": {
-        "tooltip": "キャストと場所の画像。LC H3 Make の refs 用です。"
+        "tooltip": "キャストと場所の画像、声、録音したセリフ。LC H3 Make の refs 用です。"
       },
       "2": {
         "tooltip": "プロジェクトフォルダー名。"
@@ -956,6 +956,27 @@
       },
       "script": {
         "tooltip": "この声が読む内容。どのスクリプトも1テイクの中でいろいろな感情を通るので、この声のクローンはすべてその幅を受け継ぎます。Custom は下のボックスを読みます: 1〜2文ごとに感情タグを残さないと、声が平坦になります。"
+      },
+      "sex": {
+        "tooltip": "女性または男性の声。"
+      },
+      "age": {
+        "tooltip": "その人が何歳くらいに聞こえるか。"
+      },
+      "accent": {
+        "tooltip": "その人がどこの出身に聞こえるか。"
+      },
+      "pitch": {
+        "tooltip": "声の高さ。"
+      },
+      "timbre": {
+        "tooltip": "声の質感。smooth と warm はクリア、gravelly と raspy はざらついた声です。"
+      },
+      "intensity": {
+        "tooltip": "感情がどれだけ強く出るか。"
+      },
+      "pacing": {
+        "tooltip": "その人の話す速さ。"
       }
     },
     "outputs": {

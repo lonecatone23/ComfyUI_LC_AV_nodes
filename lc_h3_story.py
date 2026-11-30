@@ -118,6 +118,25 @@ def _line_seconds(line) -> float:
     return n / WORDS_PER_SECOND if n else 0.0
 
 
+def _rec(shot) -> dict | None:
+    """The shot's recorded line (🎙 on the shot card): a clip from Voice Studio that Make locks into the sound."""
+    r = shot.get("line_audio") if isinstance(shot, dict) else None
+    return r if isinstance(r, dict) and r.get("filename") else None
+
+
+def _say_seconds(shot, line) -> float:
+    """How long the line takes: the recorded clip's real length when there is one, else an estimate from the words."""
+    r = _rec(shot)
+    if r and line:
+        try:
+            sec = float(r.get("seconds") or 0)
+            if sec > 0:
+                return sec
+        except (TypeError, ValueError):
+            pass
+    return _line_seconds(line)
+
+
 VO = " (V.O.)"  # the speaker dropdown's voiceover pick: "Parka (V.O.)"
 # the subject dropdown's empty pick: a shot with no people in it (an establishing shot of the place, a ship in space).
 # No cast line, no faces, camera words say nobody is there; only a voiceover can speak (2026-11-07, "Uber run" shot 1)
@@ -406,7 +425,7 @@ def _auto_beats(shot: dict, span: float, names: list) -> list:
     after = str(shot.get("after") or "").strip()
     speaker, vo = _who_says(shot.get("speaker"))
     speaker = speaker or (names[0] if len(names) == 1 else "")
-    say_s = _line_seconds(line)
+    say_s = _say_seconds(shot, line)
     beats = []
     if line and not vo:  # a voiceover comes from off screen: the lips stay closed, so a drink can go on
         # mouth actions (drinking, eating ...) and a line in one shot: H3 had her drink right through the line even with
@@ -456,7 +475,7 @@ def _typed_beats(text: str) -> list:
 def _shot_seconds(shot: dict, max_s: float) -> tuple:
     """(seconds, warnings) for one shot: the number you typed wins; auto fits the line and the action."""
     warn = []
-    line_need = _line_seconds(_clean_line(shot.get("line"))) + 1.2 if _clean_line(shot.get("line")) else 0.0
+    line_need = _say_seconds(shot, _clean_line(shot.get("line"))) + 1.2 if _clean_line(shot.get("line")) else 0.0
     typed = _typed_beats(str(shot.get("action") or ""))
     raw = str(shot.get("seconds") or "").strip().lower().rstrip("s").strip()
     if raw and raw != "auto":
@@ -472,7 +491,7 @@ def _shot_seconds(shot: dict, max_s: float) -> tuple:
         if line_need:
             # a talking shot is as long as the line plus a breath either side: the old padding (1.2 s before, 1.2 s
             # after and more per word of action) left long silences between lines (Coffee Date: 34 s for a 25 s scene)
-            say = _line_seconds(_clean_line(shot.get("line")))
+            say = _say_seconds(shot, _clean_line(shot.get("line")))
             sec = max(MIN_SECONDS, LINE_LEAD + say + LINE_TAIL + (1.2 if str(shot.get("after") or "").strip() else 0.0))
         else:
             sec = max(DEFAULT_SECONDS, 0.08 * acts + 1.2)
@@ -625,6 +644,8 @@ def _sig(story: dict, seg: dict, shot: dict, place: dict | None) -> str:
         if nm and re.search(rf"\b{re.escape(nm)}\b", text, re.I):
             crop = (c.get("picture") or {}).get("crop")
             bits.append(f"{nm}:{_pic_file(c.get('picture'))}:{_pic_file(c.get('voice'))}" + (f":crop{crop}" if crop else ""))
+    if _rec(shot):
+        bits.append(f"line:{_pic_file(_rec(shot))}")
     v = _shot_view(shot, place)
     if v:
         bits.append(f"view:{_pic_file(place.get('panorama'))}:{v['yaw']}:{v['pitch']}:{v['fov']}")
@@ -906,6 +927,8 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
             named = [n for n in names if re.search(rf"\b{re.escape(n)}\b", said, re.I)]
             if named:
                 sw.append(f"⚠️ Nobody is in this shot, but it names {', '.join(named)}: H3 may put them in. Leave them out of the action.")
+        if _rec(shot) and not line:
+            sw.append("🛑 This shot has a recorded line 🎙 but no words in the line box: type what the clip says.")
         if line and not (shot.get("speaker") or len(names) == 1):
             sw.append("🛑 Pick who says the line.")
         elif line and shot.get("speaker") and _who_says(shot.get("speaker"))[0] not in names:
@@ -1040,6 +1063,13 @@ def build_refs(story: dict):
         if v:
             items.append({"id": f"{c.get('id')}_voice", "kind": "audio", "file": v, "role": "voice", "name": nm,
                           "trim": (c.get("voice") or {}).get("trim")})
+    names_now = _names(story)
+    for sh in story.get("shots", []):
+        f = _pic_file(_rec(sh))
+        line = _clean_line(sh.get("line"))
+        who = _who_says(sh.get("speaker"))[0] or (names_now[0] if len(names_now) == 1 else "")
+        if f and line and who:
+            items.append({"id": f"{sh.get('id')}_line", "kind": "audio", "file": f, "role": "line", "name": who, "text": line})
     for p in story.get("places", []):
         nm = str(p.get("name") or "").strip()
         f = _pic_file(p.get("picture"))
@@ -1326,13 +1356,13 @@ class LCH3Story:
 
     RETURN_TYPES = (PLAN_TYPE, REFS_TYPE, "STRING", "STRING")
     RETURN_NAMES = ("plan", "refs", "project_name", "warnings")
-    OUTPUT_TOOLTIPS = ("For LC H3 Make: one segment per shot.", "The cast and place pictures, for LC H3 Make's refs.",
+    OUTPUT_TOOLTIPS = ("For LC H3 Make: one segment per shot.", "The cast and place pictures, voices and recorded lines, for LC H3 Make's refs.",
                        "The project folder name.", "What to fix. Empty when it all looks good.")
     FUNCTION = "run"
     CATEGORY = "LC AV/H3 Long Video"
     DESCRIPTION = ("The whole movie on one node: cast, places and shots. Each shot shows its lines to read and edit; LC H3 Make "
                    "wraps the people, pictures and sound around them when the shot is made. Saves story.json and plan.json in "
-                   "output/LC_H3/<project>/.")
+                   "output/LC_H3/<project>/. A shot's 🎙 button locks a recorded line (Voice Studio) into its sound.")
 
     def run(self, story, max_shot_seconds=20.0):
         data = _parse(story)
@@ -1375,6 +1405,92 @@ def project_sizes(project: str) -> dict:
             old = min(made, key=lambda s: s["mtime"])
             first = {"width": old["width"], "height": old["height"], "guess": True}
     return {"first": first, "shots": [{k: v for k, v in s.items() if k != "mtime"} for s in made]}
+
+
+LINE_EXTS = (".wav", ".flac", ".mp3", ".ogg", ".opus", ".m4a")
+_TRANSCRIPT_RE = re.compile(r"^\s*\d+:\d+(?:\.\d+)?\s*-\s*\d+:\d+(?:\.\d+)?\s+(.*)$")
+
+
+def _transcript_of(audio_path: str) -> tuple:
+    """(speaker, words) from the .txt LC Save Audio writes next to a clip: "0:01.20 - 0:03.40  Luna: words" lines
+    (LC Dialogue) or "0:01.20 - 0:03.40  words" (LC Transcribe). ("", "") when there is none."""
+    txt = os.path.splitext(audio_path)[0] + ".txt"
+    if not os.path.isfile(txt):
+        return "", ""
+    who, parts = "", []
+    with open(txt, encoding="utf-8", errors="replace") as f:
+        for raw in f:
+            m = _TRANSCRIPT_RE.match(raw.rstrip())
+            t = (m.group(1) if m else raw).strip()
+            if not t:
+                continue
+            sp = re.match(r"^([^:\"]{1,40}):\s+(.*)$", t)
+            if sp and m:
+                who = who or sp.group(1).strip()
+                t = sp.group(2).strip()
+            parts.append(t)
+    return who, " ".join(parts).strip()
+
+
+def list_line_files() -> list:
+    """Clips you saved (output/audio and below, newest first) with their transcript, for the 🎙 picker."""
+    base = os.path.join(folder_paths.get_output_directory(), "audio")
+    out = []
+    if os.path.isdir(base):
+        for root, _dirs, files in os.walk(base):
+            for n in files:
+                if n.lower().endswith(LINE_EXTS):
+                    p = os.path.join(root, n)
+                    who, words = _transcript_of(p)
+                    out.append({"path": os.path.relpath(p, folder_paths.get_output_directory()).replace("\\", "/"),
+                                "name": n, "speaker": who, "text": words, "mtime": os.path.getmtime(p)})
+    out.sort(key=lambda x: -x["mtime"])
+    return out[:500]
+
+
+def _trim_silence(wave, sr, pad_s=0.05):
+    """Quiet lead-in and tail off a clip, so the voice starts the moment the shot says the line."""
+    import numpy as np
+
+    mono = np.abs(wave).max(axis=0) if wave.ndim == 2 else np.abs(wave)
+    hop = max(1, int(sr * 0.02))
+    n = len(mono) // hop
+    if n < 2:
+        return wave
+    env = mono[:n * hop].reshape(n, hop).max(axis=1)
+    thr = max(float(env.max()) * 0.05, 10 ** (-50 / 20))
+    loud = np.nonzero(env >= thr)[0]
+    if not len(loud):
+        return wave
+    a = max(0, loud[0] * hop - int(pad_s * sr))
+    b = min(wave.shape[-1], (loud[-1] + 1) * hop + int(pad_s * sr))
+    return wave[..., a:b]
+
+
+def pick_line(project: str, where: str, path: str) -> dict:
+    """Copy a clip into the project's picture folder (input/lc_h3_refs/<project>/), silence trimmed, as a WAV.
+    -> the shot's line_audio slot plus the clip's length and transcript."""
+    from .lc_av_media import read_audio, write_wav
+
+    base = folder_paths.get_output_directory() if where == "output" else folder_paths.get_input_directory()
+    src = os.path.normpath(os.path.join(base, str(path or "")))
+    if not path or not inside_comfy(src) or not os.path.isfile(src) or not src.lower().endswith(LINE_EXTS):
+        raise ValueError("That clip can't be read.")
+    wave, sr = read_audio(src)
+    wave = _trim_silence(wave, sr)
+    safe = re.sub(r"[^A-Za-z0-9 _.-]", "_", str(project or "story"))
+    sub = "lc_h3_refs/" + (safe if safe.replace(" ", "").replace(".", "") else "story")
+    folder = os.path.join(folder_paths.get_input_directory(), sub)
+    os.makedirs(folder, exist_ok=True)
+    stem = "line_" + re.sub(r"[^A-Za-z0-9_-]", "_", os.path.splitext(os.path.basename(src))[0])[:60]
+    name, k = stem + ".wav", 1
+    while os.path.exists(os.path.join(folder, name)):
+        k += 1
+        name = f"{stem}_{k}.wav"
+    write_wav(os.path.join(folder, name), wave, sr)
+    who, words = _transcript_of(src)
+    return {"slot": {"type": "input", "subfolder": sub, "filename": name, "seconds": round(wave.shape[-1] / sr, 2)},
+            "speaker": who, "text": words}
 
 
 try:
@@ -1438,6 +1554,22 @@ try:
             body = await request.json()
             _, previews, warnings = build_plan(_parse(body.get("story")), float(body.get("max_shot_seconds") or 20.0))
             return web.json_response({"shots": previews, "warnings": warnings})
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
+    @PromptServer.instance.routes.get("/lc_h3/story/line_files")
+    async def _line_files_route(request):
+        try:
+            return web.json_response({"files": list_line_files()})
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
+    @PromptServer.instance.routes.post("/lc_h3/story/line_pick")
+    async def _line_pick_route(request):
+        try:
+            body = await request.json()
+            return web.json_response(pick_line(body.get("project", ""), body.get("where", "output"),
+                                               body.get("path", "")))
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
 
