@@ -1289,5 +1289,130 @@
         "tooltip": "做了什么。"
       }
     }
+  },
+  "LCH3Extend": {
+    "description": "用 MiniMax H3 延长任意片段：它的结尾被固定在新片段的开头，所以动作和声音会直接延续下去（Showrunner 的 keep-rolling 衔接）。把 positive + latent 接到你的采样器，然后接 LC H3 Extend Join。",
+    "inputs": {
+      "images": {
+        "tooltip": "要延长的片段，来自任何模型或真实视频（LC Load Video、VAE Decode，或 LC H3 Extend Join）。"
+      },
+      "clip": {
+        "tooltip": "MiniMax H3 文本编码器。"
+      },
+      "vae": {
+        "tooltip": "MiniMax H3 视频 VAE。"
+      },
+      "audio_vae": {
+        "tooltip": "MiniMax H3 音频 VAE。"
+      },
+      "prompt": {
+        "tooltip": "接下来发生什么，像写 Showrunner 镜头一样：谁做什么，\"At 1.5 seconds, she says \"...\"\"，一行 Camera:，一行 Sound:。片段里已有的就别写：它会从最后几帧接着走。"
+      },
+      "seconds": {
+        "tooltip": "接续开头之后新增多少视频。5 到 10 秒最稳。"
+      },
+      "seed": {
+        "tooltip": "传给你的采样器。换一个就是另一个版本。"
+      },
+      "overlap": {
+        "tooltip": "H3 能看到并接续的片段结尾长度。39 帧是 Showrunner 的默认值。更长 = 动作更顺，更短 = 留给新内容的空间更多。"
+      },
+      "carry_on_line": {
+        "tooltip": "加一行告诉 H3 开头是上一刻的直接延续。保持开启。"
+      },
+      "color_match": {
+        "tooltip": "把接续帧的颜色拉向片段的开头。一串延长开始偏色时用 0.2 到 0.4。"
+      },
+      "memory": {
+        "tooltip": "从源片段剪出的一小段人脸片段（和声音），让人物保持不变。auto：只在片段结尾没有清晰人脸时（人转过身去），因为在普通接续中它会把开头从接续帧上拉开。always：每次都用。"
+      },
+      "max_resolution": {
+        "tooltip": "新部分渲染时的最高分辨率（长边）。较小的片段按自身尺寸渲染。Join 会把它缩放回片段的尺寸。"
+      },
+      "audio": {
+        "tooltip": "片段的声音。没有它，H3 会从头生成声音。"
+      },
+      "fps": {
+        "tooltip": "片段的帧率（LC Load Video 的 fps）。不接 = 24。其他帧率会转换成 H3 的 24。"
+      },
+      "latent": {
+        "tooltip": "可选：片段解码前的 H3 采样 latent。这样结尾会直接从 latent 截取（最干净的衔接），而不是重新编码画面。"
+      },
+      "line": {
+        "tooltip": "可选：一段录好的台词（Voice Studio、LC Save Audio），在 speech_start 处锁进声音里。在提示词里引用同样的话。"
+      },
+      "speech_start": {
+        "tooltip": "接续开头之后，录好的台词从第几秒开始。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "给你的采样器。"
+      },
+      "1": {
+        "tooltip": "空的 H3 AV latent，接了录好的台词时会锁在里面。"
+      },
+      "2": {
+        "tooltip": "seed，给你的采样器。"
+      },
+      "3": {
+        "tooltip": "给 LC H3 Extend Join。"
+      },
+      "4": {
+        "tooltip": "输入了什么。"
+      },
+      "5": {
+        "tooltip": "H3 收到的提示词。"
+      }
+    }
+  },
+  "LCH3ExtendJoin": {
+    "description": "用 Showrunner 的交叉淡化和接缝处的颜色修正，把 LC H3 Extend 片段接到原片上。",
+    "inputs": {
+      "extend": {
+        "tooltip": "来自 LC H3 Extend。"
+      },
+      "images": {
+        "tooltip": "新片段，解码后的（采样器后的 VAE Decode），或经过你自己的插帧 / color match / 放大后的新片段（也要接它的 fps）。"
+      },
+      "blend_frames": {
+        "tooltip": "旧结尾和新开头显示同一时刻处交叉淡化的帧数。8 是 Showrunner 的默认值（按 24 fps 计）。"
+      },
+      "color_fix": {
+        "tooltip": "H3 在接续开头之后会漂向自己的风格（对比更强、肤色更暖）。在接缝后测量与你片段的差异，并从整个新部分里去掉，所以它会保持你片段的调色。1 = 完全修正，0 = 关闭。对放大过或调过色的片段最重要。"
+      },
+      "audio": {
+        "tooltip": "新片段的声音（同一个 latent 的音频解码）。"
+      },
+      "fps": {
+        "tooltip": "用于成品片段（已插帧 / 已放大）：用同样的方式处理新片段，把它接到 images，把它的帧率接到这里。原片会完全按载入时保留（帧和尺寸），新部分按原片的帧率接上。如果帧数对不上（被 bypass 的插帧会把它的目标帧率传过来），以帧数为准。不接 = 全部 24 fps。"
+      },
+      "relay": {
+        "tooltip": "接了 fps 时：LC Relay VSR Upscale 的 relay 输出。放大后的新部分一次接几帧，经 relay 输出交给 LC Save Video，所以从不占用 RAM。images 接 Relay 之前的画面：Relay 被 bypass 时会用它。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "整个片段：原片和延长部分接在一起，原片尺寸（24 fps，接了 fps 时为原片帧率）。接到保存节点，或接到另一个 LC H3 Extend 继续延长。用 relay 时为空（片段从 relay 输出）。"
+      },
+      "1": {
+        "tooltip": "整个片段的声音。"
+      },
+      "2": {
+        "tooltip": "只有新部分（接续开头之后）。用 relay 时为空。"
+      },
+      "3": {
+        "tooltip": "只有新部分的声音。"
+      },
+      "4": {
+        "tooltip": "输出帧率，给你的保存节点。"
+      },
+      "5": {
+        "tooltip": "衔接有多平滑。"
+      },
+      "6": {
+        "tooltip": "接了 relay 时：给 LC Save Video 的 relay 输入的拼接片段，一次保存几帧。"
+      }
+    }
   }
 }

@@ -1289,5 +1289,130 @@
         "tooltip": "무엇을 했는지."
       }
     }
+  },
+  "LCH3Extend": {
+    "description": "MiniMax H3로 어떤 클립이든 늘립니다: 클립의 끝이 새 클립의 시작에 고정되어 움직임과 소리가 그대로 이어집니다(Showrunner의 keep-rolling 이음). positive + latent를 샘플러에 연결한 다음 LC H3 Extend Join으로.",
+    "inputs": {
+      "images": {
+        "tooltip": "늘릴 클립. 어떤 모델이든 실제 영상이든 됩니다(LC Load Video, VAE Decode, 또는 LC H3 Extend Join)."
+      },
+      "clip": {
+        "tooltip": "MiniMax H3 텍스트 인코더."
+      },
+      "vae": {
+        "tooltip": "MiniMax H3 비디오 VAE."
+      },
+      "audio_vae": {
+        "tooltip": "MiniMax H3 오디오 VAE."
+      },
+      "prompt": {
+        "tooltip": "다음에 일어날 일. Showrunner 샷처럼 쓰세요: 누가 무엇을 하는지, \"At 1.5 seconds, she says \"...\"\", Camera: 한 줄, Sound: 한 줄. 클립에 이미 있는 건 빼세요: 마지막 프레임에서 이어집니다."
+      },
+      "seconds": {
+        "tooltip": "이어받은 시작 부분 뒤에 더할 영상 길이. 5~10초가 가장 안정적입니다."
+      },
+      "seed": {
+        "tooltip": "샘플러로 넘어갑니다. 바꾸면 다른 테이크."
+      },
+      "overlap": {
+        "tooltip": "H3가 보고 이어받는 클립 끝부분의 길이. 39프레임이 Showrunner 기본값. 길면 = 움직임이 더 매끄럽고, 짧으면 = 새로운 것이 들어갈 여지가 커집니다."
+      },
+      "carry_on_line": {
+        "tooltip": "시작 부분이 바로 앞 순간에서 그대로 이어진다고 H3에 알려 주는 줄을 추가합니다. 켜 두세요."
+      },
+      "color_match": {
+        "tooltip": "이어받은 프레임의 색을 클립 시작 쪽으로 당깁니다. 여러 번 이어 늘려서 색이 틀어지기 시작하면 0.2~0.4."
+      },
+      "memory": {
+        "tooltip": "원본에서 잘라 낸 짧은 얼굴 클립(과 목소리)으로 인물을 똑같이 유지합니다. auto: 클립 끝에 또렷한 얼굴이 없을 때(뒤돌아섰을 때)만. 평범하게 이어질 때는 시작 부분을 이어받은 프레임에서 떼어 놓기 때문입니다. always: 매번."
+      },
+      "max_resolution": {
+        "tooltip": "새 부분을 렌더하는 최대 해상도(긴 변). 더 작은 클립은 자기 크기로 렌더합니다. Join이 클립 크기로 다시 맞춥니다."
+      },
+      "audio": {
+        "tooltip": "클립의 소리. 없으면 H3가 소리를 처음부터 만듭니다."
+      },
+      "fps": {
+        "tooltip": "클립의 프레임레이트(LC Load Video의 fps). 연결 안 함 = 24. 다른 레이트는 H3의 24로 변환됩니다."
+      },
+      "latent": {
+        "tooltip": "선택: 클립을 디코드한 원래의 H3 샘플링 latent. 끝부분을 프레임 재인코딩 대신 latent에서 바로 잘라 냅니다(가장 깔끔한 이음)."
+      },
+      "line": {
+        "tooltip": "선택: 녹음한 대사(Voice Studio, LC Save Audio)를 speech_start 위치에서 소리에 고정합니다. 같은 말을 프롬프트에 인용하세요."
+      },
+      "speech_start": {
+        "tooltip": "이어받은 시작 부분 뒤, 녹음한 대사가 시작되는 초."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "샘플러용."
+      },
+      "1": {
+        "tooltip": "빈 H3 AV latent. 녹음 대사를 연결하면 그게 고정되어 있습니다."
+      },
+      "2": {
+        "tooltip": "샘플러용 seed."
+      },
+      "3": {
+        "tooltip": "LC H3 Extend Join용."
+      },
+      "4": {
+        "tooltip": "무엇이 들어갔는지."
+      },
+      "5": {
+        "tooltip": "H3가 받는 프롬프트."
+      }
+    }
+  },
+  "LCH3ExtendJoin": {
+    "description": "Showrunner의 크로스페이드와 이음매 색 보정으로 LC H3 Extend 클립을 원본에 이어 붙입니다.",
+    "inputs": {
+      "extend": {
+        "tooltip": "LC H3 Extend에서."
+      },
+      "images": {
+        "tooltip": "새 클립. 디코드된 것(샘플러 뒤의 VAE Decode), 또는 직접 보간 / color match / 업스케일한 뒤의 새 클립(그 fps도 연결)."
+      },
+      "blend_frames": {
+        "tooltip": "예전 끝과 새 시작이 같은 순간을 보여 주는 곳에서 크로스페이드하는 프레임 수. 8이 Showrunner 기본값(24 fps 기준)."
+      },
+      "color_fix": {
+        "tooltip": "H3는 이어받은 시작 부분 뒤에 자기 룩(대비가 세고 피부가 따뜻함)으로 흘러갑니다. 이음매 바로 뒤에서 클립과의 차이를 재서 새 부분 전체에서 빼므로 클립의 색 보정이 유지됩니다. 1 = 완전 보정, 0 = 끄기. 업스케일이나 색 보정된 클립에서 가장 중요합니다."
+      },
+      "audio": {
+        "tooltip": "새 클립의 소리(같은 latent의 오디오 디코드)."
+      },
+      "fps": {
+        "tooltip": "완성된 클립용(이미 보간 / 업스케일됨): 새 클립도 같은 방식으로 마무리해서 images에 연결하고, 그 프레임레이트를 여기에. 원본은 불러온 그대로(프레임과 크기) 유지되고, 새 부분은 원본의 프레임레이트로 이어집니다. 프레임 수가 맞지 않으면(바이패스된 보간은 목표 레이트를 넘겨 버림) 프레임 수를 따릅니다. 연결 안 함 = 전부 24 fps."
+      },
+      "relay": {
+        "tooltip": "fps를 연결했을 때: LC Relay VSR Upscale의 relay 출력. 업스케일된 새 부분을 몇 프레임씩 이어 붙여 relay 출력으로 LC Save Video에 넘기므로 RAM에 올라가지 않습니다. images에는 Relay 앞의 것을 연결: Relay를 바이패스하면 그걸 씁니다."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "클립 전체: 원본과 늘린 부분을 이어 붙인 것, 원본 크기(24 fps, fps를 연결하면 원본 프레임레이트). 저장 노드에, 또는 계속하려면 다른 LC H3 Extend에 연결. relay를 쓰면 비어 있음(클립은 relay로 나감)."
+      },
+      "1": {
+        "tooltip": "클립 전체의 소리."
+      },
+      "2": {
+        "tooltip": "새 부분만(이어받은 시작 부분 뒤). relay를 쓰면 비어 있음."
+      },
+      "3": {
+        "tooltip": "새 부분의 소리만."
+      },
+      "4": {
+        "tooltip": "출력 프레임레이트. 저장 노드용."
+      },
+      "5": {
+        "tooltip": "이음이 얼마나 매끄러운지."
+      },
+      "6": {
+        "tooltip": "relay를 연결했을 때: LC Save Video의 relay 입력용으로 이어 붙인 클립. 몇 프레임씩 저장됩니다."
+      }
+    }
   }
 }

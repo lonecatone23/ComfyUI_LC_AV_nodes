@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.5.30 · **27 nodes**
+* **Version:** 0.7.0 · **50 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -305,6 +305,15 @@ Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the s
 - **start_seconds** picks where in the track the clip starts. A track shorter than the clip is filled with **silence** or **loop**ed.
 - The **audio** output is the track cut to the clip's length: wire it to the save node so picture and sound end together.
 - ⚠️ H3 was trained to about 15 s; longer clips get a warning in **info**.
+
+**LC H3 Extend (BETA) 🔗** + **LC H3 Extend Join 🔗**
+- The Showrunner's keep-rolling join for any clip: an H3 render, another model's video or a real one. The last 1.6 s of your clip is pinned at the start of the new part, so motion, faces and sound carry straight on.
+- Wire **positive** + **latent** into your sampler, decode, then **LC H3 Extend Join**. It crossfades the seam and takes out H3's color drift.
+- **Finished clip** (already upscaled / interpolated): finish only the new part the same way and wire its **fps** into Join. Your clip is kept exactly as loaded.
+    - 💡 Wire **LC Relay VSR Upscale**'s **relay** into Join and Join's **relay** into **LC Save Video**: the upscale never sits in RAM.
+- **max_resolution**: the highest resolution the new part renders at (long side). Join scales it back to your clip's size.
+- 💡 Bright, even light (sky, white walls) shows a slight darkening first. **LC Color Match** at 1.0 (reference = your clip) clears it.
+- Example workflow: `Simple H3 Extend V1.0` (with a guided tour).
 
 **LC Frame Interpolate 🎞️**
 - Smooth motion with RIFE 4.26: makes the in-between frames so a 24 fps clip plays at 48, 60, or any rate (not just 2x). Each new frame lands at its real moment in time.

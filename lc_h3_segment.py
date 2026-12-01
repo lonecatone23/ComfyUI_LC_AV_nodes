@@ -192,7 +192,6 @@ def _resolve_index(plan: dict, index: int) -> int:
 def _latent_tail(path: str, frames: int, width: int, height: int) -> dict | None:
     """The previous segment's tail sliced straight out of its saved latent, video and audio, instead of the mp4 -> VAE
     round trip. None = no usable latent: use the mp4 tail."""
-    from comfy.ldm.minimax.model import FRAME_PER_TOKEN, FRAME_RESCALE
     if not os.path.exists(path):
         return None
     try:
@@ -201,10 +200,20 @@ def _latent_tail(path: str, frames: int, width: int, height: int) -> dict | None
     except Exception as e:  # a torn or older latent file: the mp4 tail still works
         print(f"[LC H3] latent tail: can't read {os.path.basename(path)} ({e}), using the mp4 tail")
         return None
+    return _tail_from_latent(video, audio, frames, width, height)
+
+
+def _tail_from_latent(video, audio, frames: int, width: int, height: int, clip_frames: int | None = None) -> dict | None:
+    """The last `frames` frames of an H3 AV latent (video + audio) as a keyframe at frame 0. clip_frames: the decoded
+    clip's length, which has to match the latent (LC H3 Extend). None = it doesn't line up: re-encode the frames."""
+    from comfy.ldm.minimax.model import FRAME_PER_TOKEN, FRAME_RESCALE
     if video.ndim == 4:
         video, audio = video[None], audio[None]
     if video.shape[3] * 16 != height or video.shape[4] * 16 != width:
         print(f"[LC H3] latent tail: size changed ({video.shape[4] * 16}x{video.shape[3] * 16}), using the mp4 tail")
+        return None
+    if clip_frames is not None and sum(FRAME_PER_TOKEN[k % 5] for k in range(video.shape[2])) != clip_frames:
+        print(f"[LC H3] latent tail: the latent isn't the {clip_frames}-frame clip, re-encoding its ending")
         return None
     steps, covered = 0, 0
     while covered < frames:
@@ -416,8 +425,11 @@ def _smooth_light(win: np.ndarray, size: int = 9) -> np.ndarray:
     padded = np.pad(mean, ((pad, pad), (0, 0)), mode="edge")
     target = np.stack([padded[k:k + size].mean(0) for k in range(n)])
     taper = np.sin(np.linspace(0, np.pi, n))[:, None]
-    gain = np.clip(1 + (target / mean - 1) * taper, 0.85, 1.15)
-    return (win * gain[:, None, None, :]).round().clip(0, 255).astype(np.uint8)
+    gain = np.clip(1 + (target / mean - 1) * taper, 0.85, 1.15).astype(np.float32)  # float32: a float64 window of 1080p frames ran a 64 GB laptop out of RAM
+    out = np.empty(win.shape, np.uint8)
+    for k in range(n):  # frame by frame: no second full-window copy
+        out[k] = (win[k] * gain[k]).round().clip(0, 255)
+    return out
 
 
 def _repair_pin(plan: dict, folder: str, i: int, make: str, redo_after: str, frame_count: int, ovl: int, cont: bool,

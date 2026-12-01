@@ -259,5 +259,26 @@ class LCPreviewVideo:
         return {"ui": {"video": [info], "gifs": [info]}}
 
 
+_VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".gif", ".mpg", ".mpeg", ".wmv", ".flv", ".ts"}
+
+try:  # the video's size before a run, for LC Size Pad 📐 (aspect: image) wired to LC Load Video
+    from aiohttp import web
+    from server import PromptServer
+
+    @PromptServer.instance.routes.get("/lc_av/video_size")
+    async def _video_size(request):
+        path = _resolve(request.rel_url.query.get("path", ""))
+        # video files only, and no error text back: this answers the Size Pad, nothing else
+        if not path or os.path.splitext(path)[1].lower() not in _VIDEO_EXT or not os.path.isfile(path):
+            return web.json_response({"error": "not found"}, status=404)
+        try:
+            info = probe(path)
+        except Exception:
+            return web.json_response({"error": "unreadable"}, status=400)
+        return web.json_response({"width": info["width"], "height": info["height"], "fps": info["fps"], "frames": info["frames"]})
+except Exception:  # no server (tests): the node still works
+    pass
+
+
 NODE_CLASS_MAPPINGS = {"LCLoadVideo": LCLoadVideo, "LCPreviewVideo": LCPreviewVideo}
 NODE_DISPLAY_NAME_MAPPINGS = {"LCLoadVideo": "LC Load Video 🎞️", "LCPreviewVideo": "LC Preview Video 📺"}
