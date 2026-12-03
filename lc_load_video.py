@@ -276,6 +276,27 @@ try:  # the video's size before a run, for LC Size Pad 📐 (aspect: image) wire
         except Exception:
             return web.json_response({"error": "unreadable"}, status=400)
         return web.json_response({"width": info["width"], "height": info["height"], "fps": info["fps"], "frames": info["frames"]})
+
+    @PromptServer.instance.routes.get("/lc_av/videos")
+    async def _videos(request):
+        """The 📂 picker on LC Load Video: video files in the output and input folders, newest first."""
+        out = []
+        for kind, base in (("output", folder_paths.get_output_directory()), ("input", folder_paths.get_input_directory())):
+            base = os.path.abspath(base)
+            for root, dirs, files in os.walk(base):
+                dirs[:] = [d for d in dirs if not d.startswith(".")]
+                for f in files:
+                    if os.path.splitext(f)[1].lower() in _VIDEO_EXT:
+                        p = os.path.join(root, f)
+                        try:
+                            st = os.stat(p)
+                        except OSError:
+                            continue
+                        sub = os.path.relpath(root, base)
+                        out.append({"path": p, "name": f, "subfolder": "" if sub == "." else sub.replace("\\", "/"), "type": kind,
+                                    "mtime": st.st_mtime, "size": st.st_size})
+        out.sort(key=lambda v: -v["mtime"])
+        return web.json_response({"videos": out[:1000]})
 except Exception:  # no server (tests): the node still works
     pass
 

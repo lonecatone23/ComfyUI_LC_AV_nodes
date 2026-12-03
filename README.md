@@ -85,6 +85,8 @@ No **civitai_air** on the pipe. Paste AIR on **Save Video Metadata**.
 
 Path in (a full path, or one inside ComfyUI's output or input folder): every frame at the file's own size, its sound and its frame rate out. Nothing to set: no resizing, frame skipping or trimming. Frames stream in through ffmpeg with a progress bar, and Cancel stops it. Wire LC H3 Make's video straight in.
 
+- 📂 **choose video to upload**: opens your computer's file browser, like ComfyUI's own load nodes. The video is copied into the input folder and loaded from there. Dropping a video file on the node does the same. A pasted path loads in place (no copy).
+
 ## Preview Video 📺
 
 Plays a video on the node: a file (path), or a batch of frames with its sound (fps sets the rate). Frames are encoded to a temp file, so nothing lands in your output folder.
