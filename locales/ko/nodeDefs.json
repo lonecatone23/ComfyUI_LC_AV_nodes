@@ -455,7 +455,7 @@
     }
   },
   "LCH3AudioSync": {
-    "description": "MiniMax H3 영상이 모델이 지어낸 소리 대신 당신의 트랙을 연기하게 합니다. latent와 sampler 사이에 넣으세요. 녹음은 소리 쪽에 고정되어 들어가므로, 모델은 입 모양을 포함해 거기에 맞는 화면만 결정합니다. 클립 길이는 latent에서 정해지며, 트랙이 더 짧으면 무음으로 채우거나 반복합니다. H3는 약 15초까지 학습되었습니다.",
+    "description": "MiniMax H3 영상이 모델이 지어낸 소리 대신 당신의 트랙을 연기하게 합니다. latent와 sampler 사이에 넣으세요. 녹음은 소리 쪽에 고정되어 들어가므로, 모델은 입 모양을 포함해 거기에 맞는 화면만 결정합니다. 클립 길이는 latent에서 정해지며, 트랙이 더 짧으면 무음으로 채우거나 반복합니다. H3는 약 15초까지 학습되었습니다. FL2VA와 시작 프레임으로 사용하세요. REF2VA에서는 목소리 테이크나 화자가 바뀌는 곳에서 화면이 튈 수 있습니다.",
     "inputs": {
       "latent": {
         "tooltip": "H3 노드(Empty MiniMax H3 AV Latent, Image to Video, Reference to Video...)의 영상 + 소리 latent."
@@ -841,13 +841,13 @@
     }
   },
   "LCDialogue": {
-    "description": "대본을 읽습니다: 화자마다 목소리(models/voices/<name>.wav), 대사마다 감정 믹스, 대사 중간의 감정 변화. transcript = 누가 언제 무엇을 말했는지, timings = 같은 내용의 JSON.",
+    "description": "대본을 읽습니다: 화자마다 목소리(models/voices/<name>.wav), 줄마다 감정 믹스, 한 줄에 한 테이크(takes = split at tags면 줄 중간에 감정 전환). transcript = 누가 언제 무엇을 말했는지, timings = 같은 내용의 JSON.",
     "inputs": {
       "engine": {
         "tooltip": "음성 엔진(LC IndexTTS Engine)."
       },
       "script": {
-        "tooltip": "[화자|감정:가중치,...] 대사. [Haley|bitter]는 저장된 감정 'Haley bitter'(LC Emotion Editor)가 있으면 그것을, 없으면 'bitter'를 씁니다. 대사 안의 감정 태그는 거기서부터 감정을 바꿉니다. [pause:600ms]는 잠깐 쉽니다. #으로 시작하는 줄은 건너뜁니다."
+        "tooltip": "[화자|감정:가중치,...] 대사. [Haley|bitter]는 저장된 감정 'Haley bitter'(LC Emotion Editor)가 있으면 그것을, 없으면 'bitter'를 씁니다. takes = split at tags면 대사 안의 감정 태그는 거기서부터 감정을 바꿉니다. [pause:600ms]는 잠깐 쉽니다. #으로 시작하는 줄은 건너뜁니다."
       },
       "default_voice": {
         "tooltip": "[Speaker]가 없는 대사, 그리고 models/voices에 클립이 없는 화자에 쓰는 목소리."
@@ -887,6 +887,9 @@
       },
       "voices": {
         "tooltip": "LC Load Voice의 출연진: 모든 목소리를 대본 이름과 함께 선 하나로. 위의 슬롯과 models/voices보다 우선합니다."
+      },
+      "takes": {
+        "tooltip": "one per line: 각 줄을 한 테이크로, 그 줄의 첫 감정으로 녹음합니다. 감정이 더 또렷하고 MiniMax H3 Audio Sync가 튈 이음새도 없습니다. 줄 안의 [pause]는 말하는 \"...\"가 됩니다. split at tags: 줄 안의 감정·쉼 태그마다 새 테이크가 되어 줄 중간에 감정을 바꿀 수 있습니다."
       }
     }
   },
@@ -1412,6 +1415,102 @@
       },
       "6": {
         "tooltip": "relay를 연결했을 때: LC Save Video의 relay 입력용으로 이어 붙인 클립. 몇 프레임씩 저장됩니다."
+      }
+    }
+  },
+  "LCH3RefModLoad": {
+    "description": "models/refmods에서 RefMod(latent로 저장한 H3 레퍼런스)를 불러옵니다. LC H3 RefMod Apply에 연결하세요.",
+    "inputs": {
+      "refmod": {
+        "tooltip": "ComfyUI/models/refmods의 RefMod 파일(번들 또는 단일 파일)."
+      },
+      "use": {
+        "tooltip": "everything: 모든 멤버. pictures: 이미지와 비디오만. voice: 오디오 멤버만."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "LC H3 RefMod Apply에 연결합니다."
+      },
+      "1": {
+        "tooltip": "불러온 멤버와 각각의 종류."
+      }
+    }
+  },
+  "LCH3RefModApply": {
+    "description": "RefMod 레퍼런스(와 선택적인 목소리 클립)를 H3 conditioning에 추가합니다. FL2VA와 REF2VA 모두에서 작동합니다. Apply를 이어 붙이면 RefMod를 쌓을 수 있습니다. info는 추가된 라벨(예: <Picture 1>부터 <Picture 5>)을 보여 주니 프롬프트에 쓰세요.",
+    "inputs": {
+      "conditioning": {
+        "tooltip": "H3 positive: FL2VA(Image To Video) 또는 REF2VA."
+      },
+      "strength": {
+        "tooltip": "1.0 = 레퍼런스 그대로. 낮추면 흐려져 느슨한 힌트가 됩니다. 0은 아무것도 추가하지 않습니다."
+      },
+      "refmod": {
+        "tooltip": "LC H3 RefMod Loader에서."
+      },
+      "voice": {
+        "tooltip": "또 하나의 <Audio n>으로 추가할 목소리 클립(audio_vae 필요). 프롬프트에 \"in the voice from <Audio n>\"이라고 쓰세요."
+      },
+      "audio_vae": {
+        "tooltip": "목소리 클립용 H3 오디오 VAE."
+      },
+      "voice_seconds": {
+        "tooltip": "목소리 클립은 이 길이로 잘립니다."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "레퍼런스가 추가된 conditioning."
+      },
+      "1": {
+        "tooltip": "이 노드가 추가한 라벨(한 줄에 하나: <Picture n>, <Audio n>…). 프롬프트에 쓰세요."
+      }
+    }
+  },
+  "LCH3RefModMaker": {
+    "description": "RefMod를 만듭니다: 배치의 각 이미지가 각각 독립된 H3 레퍼런스(정면 얼굴, 3/4, 측면, 뒷모습, 전신…)가 되고, 목소리도 추가할 수 있습니다. models/refmods에 저장되며 ComfyUI-MiniMaxH3Mod에서도 읽을 수 있습니다.",
+    "inputs": {
+      "pictures": {
+        "tooltip": "각 각도를 배치나 리스트로: 각 이미지가 독립된 레퍼런스가 됩니다. 리스트라면 크기가 달라도 됩니다."
+      },
+      "vae": {
+        "tooltip": "H3 비디오 VAE."
+      },
+      "name": {
+        "tooltip": "파일 이름. 이미 있는 이름에는 _2, _3…이 붙습니다."
+      },
+      "names": {
+        "tooltip": "이미지마다 이름 하나씩, 순서대로, 쉼표로 구분. 리스트보다 많은 이미지는 picture_6, picture_7…이 됩니다."
+      },
+      "short_edge": {
+        "tooltip": "이미지는 이 짧은 변까지 줄어듭니다(확대는 안 함). 1024에서 한 장에 약 1280 토큰."
+      },
+      "save": {
+        "tooltip": "models/refmods에 저장. 끄면 이번 실행에서만 사용합니다."
+      },
+      "voice": {
+        "tooltip": "목소리 클립. 마지막 멤버(<Audio n>)로 저장됩니다."
+      },
+      "audio_vae": {
+        "tooltip": "목소리 클립용 H3 오디오 VAE."
+      },
+      "voice_seconds": {
+        "tooltip": "목소리 클립은 이 길이로 잘립니다."
+      },
+      "subfolder": {
+        "tooltip": "models/refmods 안의 폴더."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "LC H3 RefMod Apply에 연결합니다(저장하지 않아도 사용 가능)."
+      },
+      "1": {
+        "tooltip": "순서대로의 멤버와 저장 위치."
+      },
+      "2": {
+        "tooltip": "인코딩된 이미지."
       }
     }
   }

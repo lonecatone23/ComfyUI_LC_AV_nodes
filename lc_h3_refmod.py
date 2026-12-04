@@ -1,0 +1,368 @@
+"""
+LC H3 RefMod Loader / LC H3 RefMod Apply (BETA)
+-----------------------------------------------
+A RefMod is a MiniMax H3 reference saved as latents: pictures (and voices) encoded once, kept in
+ComfyUI/models/refmods, and added to any H3 conditioning without re-encoding. They work on FL2VA (start frame) as
+well as REF2VA: the H3 model reads `minimax_refs` on either.
+
+Reads the RefMod files from ComfyUI-MiniMaxH3Mod: the v5 bundle (header key `refmod_meta`, kind "bundle", one
+`ref_i` tensor per member) and the v4 single file (one `latent` tensor). Layouts: picture [1,24,1,H,W],
+video [1,24,T,H,W], audio [1,32,2,T].
+
+Apply appends to the conditioning's `minimax_refs`, so Apply nodes chain. H3 numbers each kind on its own:
+<Picture n>, <Video n>, <Audio n>, counted over every reference already in the conditioning. The info output
+says which labels this node added, so the prompt can name them.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+
+import torch
+import torch.nn.functional as F
+
+import folder_paths
+
+FOLDER = "refmods"
+REFMOD_TYPE = "LC_H3_REFMOD"
+USE = ["everything", "pictures", "voice"]
+AUDIO_LATENT_FPS = 40  # H3 audio latent frames per second
+LABEL = {"image": "Picture", "video": "Video", "audio": "Audio"}
+
+if FOLDER not in folder_paths.folder_names_and_paths:
+    folder_paths.folder_names_and_paths[FOLDER] = ([os.path.join(folder_paths.models_dir, FOLDER)], {".safetensors"})
+
+
+def _files():
+    try:
+        return sorted(folder_paths.get_filename_list(FOLDER))
+    except Exception:
+        return []
+
+
+def _valid(kind, z):
+    if kind == "audio":
+        return z.ndim == 4 and tuple(z.shape[:3]) == (1, 32, 2) and z.shape[-1] > 0
+    ok = z.ndim == 5 and tuple(z.shape[:2]) == (1, 24) and all(n > 0 for n in z.shape[2:])
+    ok = ok and z.shape[-1] % 2 == 0 and z.shape[-2] % 2 == 0
+    return ok and (kind != "image" or z.shape[2] == 1)
+
+
+def read_refmod(path, use="everything"):
+    """[{name, kind, latent}] from a RefMod file, in file order."""
+    from safetensors import safe_open
+
+    with safe_open(path, framework="pt", device="cpu") as f:
+        header = f.metadata() or {}
+        raw = header.get("refmod_meta") or header.get("audio_refmod_meta")
+        if not raw:
+            raise ValueError(f"{os.path.basename(path)} is not a RefMod (no refmod_meta in its header).")
+        meta = json.loads(raw)
+        if meta.get("kind") == "bundle":
+            members = meta.get("members")
+            if not isinstance(members, list) or not members:
+                raise ValueError(f"{os.path.basename(path)}: the bundle lists no members.")
+            pairs = [(m, f"ref_{i}") for i, m in enumerate(members)]
+        else:
+            pairs = [(meta, "latent")]
+        out = []
+        for i, (m, key) in enumerate(pairs):
+            kind = m.get("kind")
+            if kind not in LABEL:
+                raise ValueError(f"{os.path.basename(path)}: member {i} has unknown kind {kind!r}.")
+            if (use == "pictures" and kind == "audio") or (use == "voice" and kind != "audio"):
+                continue
+            z = f.get_tensor(key).clone()
+            if not _valid(kind, z):
+                raise ValueError(f"{os.path.basename(path)}: member {i} ({kind}) has shape {tuple(z.shape)}.")
+            out.append({"name": str(m.get("name") or f"{os.path.splitext(os.path.basename(path))[0]}_{i}"),
+                        "kind": kind, "latent": z})
+    return out
+
+
+def _soften(z, kind, strength):
+    """Weaker reference = mixed toward a blurred copy of itself (stays a real latent; zeros read as grey)."""
+    if strength >= 1.0:
+        return z
+    if kind == "audio":
+        t = z.shape[-1]
+        flat = z.float().reshape(1, -1, t)
+        blur = F.interpolate(F.avg_pool1d(flat, 8, 8, ceil_mode=True), size=t, mode="linear", align_corners=False)
+        blur = blur.reshape(z.shape)
+    else:
+        t, h, w = z.shape[2:]
+        small = F.adaptive_avg_pool3d(z.float(), (t, max(1, h // 8), max(1, w // 8)))
+        blur = F.interpolate(small, size=(t, h, w), mode="trilinear", align_corners=False)
+    return (strength * z.float() + (1.0 - strength) * blur).to(z.dtype)
+
+
+def _block(item, strength):
+    z = _soften(item["latent"], item["kind"], strength)
+    if item["kind"] == "audio":
+        return {"kind": "audio", "ref_audio_t": z.shape[-1], "audio_latent": z}
+    block = {"kind": item["kind"], "latent_h": z.shape[3], "latent_w": z.shape[4], "latent": z}
+    if item["kind"] == "video":
+        block.update(latent_t=z.shape[2], ref_audio_t=0, audio_latent=None)
+    return block
+
+
+def _counts(refs):
+    """References already numbered, per label (a video with its soundtrack takes a Video and an Audio)."""
+    n = {"Picture": 0, "Video": 0, "Audio": 0}
+    for r in refs or []:
+        k = r.get("kind")
+        if k == "image":
+            n["Picture"] += 1
+        elif k in ("video", "video_audio"):
+            n["Video"] += 1
+            if r.get("audio_latent") is not None:
+                n["Audio"] += 1
+        elif k == "audio":
+            n["Audio"] += 1
+    return n
+
+
+def _voice_item(audio, audio_vae, seconds):
+    wave = audio["waveform"][:1]
+    sr = int(audio["sample_rate"])
+    vae_sr = int(getattr(audio_vae, "audio_sample_rate", 32000))
+    if sr != vae_sr:
+        import comfy.audio
+        wave = comfy.audio.resample(wave, sr, vae_sr)
+    wave = wave[..., :int(seconds * vae_sr)]
+    z = audio_vae.encode(wave.movedim(1, -1))
+    return {"name": "voice", "kind": "audio", "latent": z}
+
+
+class LCH3RefModLoad:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "refmod": (_files() or ["(none in models/refmods)"], {
+                    "tooltip": "A RefMod file from ComfyUI/models/refmods (bundle or single)."}),
+                "use": (USE, {"default": USE[0], "tooltip": "everything: every member. pictures: pictures and "
+                              "videos only. voice: audio members only."}),
+            },
+        }
+
+    RETURN_TYPES = (REFMOD_TYPE, "STRING")
+    RETURN_NAMES = ("refmod", "info")
+    OUTPUT_TOOLTIPS = ("Plug into LC H3 RefMod Apply.", "The members loaded and the kind of each.")
+    FUNCTION = "load"
+    CATEGORY = "LC AV/H3 Long Video"
+    DESCRIPTION = ("Loads a RefMod (H3 references saved as latents) from models/refmods. Plug it into LC H3 RefMod "
+                   "Apply.")
+
+    def load(self, refmod, use=USE[0]):
+        path = folder_paths.get_full_path(FOLDER, refmod)
+        if not path:
+            raise FileNotFoundError(f"RefMod not found: {refmod} (put RefMods in ComfyUI/models/refmods)")
+        items = read_refmod(path, use)
+        if not items:
+            raise ValueError(f"{refmod} has no {use} members.")
+        info = f"{refmod}: " + ", ".join(f"{it['name']} ({it['kind']})" for it in items)
+        return (items, info)
+
+
+class LCH3RefModApply:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "conditioning": ("CONDITIONING", {"tooltip": "H3 positive: FL2VA (Image To Video) or REF2VA."}),
+                "strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05,
+                                       "tooltip": "1.0 = full reference. Lower blurs it toward a loose hint. "
+                                                  "0 adds nothing."}),
+            },
+            "optional": {
+                "refmod": (REFMOD_TYPE, {"tooltip": "From LC H3 RefMod Loader."}),
+                "voice": ("AUDIO", {"tooltip": "A voice clip to add as one more <Audio n> (needs audio_vae). "
+                                               "Name it in the prompt: \"in the voice from <Audio n>\"."}),
+                "audio_vae": ("VAE", {"tooltip": "H3 audio VAE, for the voice clip."}),
+                "voice_seconds": ("FLOAT", {"default": 20.0, "min": 1.0, "max": 60.0, "step": 1.0,
+                                            "tooltip": "The voice clip is cut to this length."}),
+            },
+        }
+
+    RETURN_TYPES = ("CONDITIONING", "STRING")
+    RETURN_NAMES = ("conditioning", "info")
+    OUTPUT_TOOLTIPS = ("The conditioning with the references added.",
+                       "The labels this node added, one per line (<Picture n>, <Audio n> ...). Use them in the prompt.")
+    FUNCTION = "apply"
+    CATEGORY = "LC AV/H3 Long Video"
+    DESCRIPTION = ("Adds RefMod references (and an optional voice clip) to H3 conditioning. Works on FL2VA and "
+                   "REF2VA. Chain Apply nodes to stack RefMods. info lists the labels added, e.g. <Picture 1> to "
+                   "<Picture 5>, for the prompt.")
+
+    def apply(self, conditioning, strength=1.0, refmod=None, voice=None, audio_vae=None, voice_seconds=20.0):
+        items = list(refmod or [])
+        if voice is not None:
+            if audio_vae is None:
+                raise ValueError("LC H3 RefMod Apply: the voice clip needs audio_vae plugged in.")
+            items.append(_voice_item(voice, audio_vae, float(voice_seconds)))
+        if not items or strength <= 0:
+            return (conditioning, "nothing added")
+        blocks = [_block(it, float(strength)) for it in items]
+        n = _counts(conditioning[0][1].get("minimax_refs") if conditioning else [])
+        labels = []
+        for it in items:
+            lab = LABEL[it["kind"]]
+            n[lab] += 1
+            labels.append(f"<{lab} {n[lab]}> {it['name']}")
+        out = []
+        for t in conditioning:
+            d = dict(t[1])
+            d["minimax_refs"] = list(d.get("minimax_refs") or []) + blocks
+            out.append([t[0], d])
+        return (out, "\n".join(labels))
+
+
+# ------------------------------------------------------------------ maker
+NAMES = "face, three_quarter, side, back, full_body"
+CANVAS = 32  # H3 picture sizes are multiples of 32 (16x VAE, 2x2 patches)
+
+
+def _fit(img, short_edge):
+    """[1,H,W,C] -> [1,h,w,3], short edge capped (never enlarged), both sides a multiple of 32."""
+    import comfy.utils
+    h, w = img.shape[1], img.shape[2]
+    scale = min(1.0, float(short_edge) / min(h, w))
+    tw = max(CANVAS, round(w * scale / CANVAS) * CANVAS)
+    th = max(CANVAS, round(h * scale / CANVAS) * CANVAS)
+    if (tw, th) == (w, h):
+        return img[..., :3]
+    return comfy.utils.common_upscale(img[..., :3].movedim(-1, 1), tw, th, "lanczos", "disabled").movedim(1, -1)
+
+
+def _strip(pictures, height=256):
+    import comfy.utils
+    tiles = [comfy.utils.common_upscale(p.movedim(-1, 1), max(1, round(p.shape[2] * height / p.shape[1])), height,
+                                        "bilinear", "disabled").movedim(1, -1) for p in pictures]
+    gap = torch.full((1, height, 8, 3), 0.1)
+    row = []
+    for i, t in enumerate(tiles):
+        row += ([gap] if i else []) + [t.cpu().float()]
+    return torch.cat(row, dim=2)
+
+
+def _free_path(folder, name):
+    os.makedirs(folder, exist_ok=True)
+    path, n = os.path.join(folder, name + ".safetensors"), 2
+    while os.path.exists(path):
+        path, n = os.path.join(folder, f"{name}_{n}.safetensors"), n + 1
+    return path
+
+
+def save_bundle(path, name, items, description=""):
+    """Writes the v5 bundle ComfyUI-MiniMaxH3Mod reads: header refmod_meta + one ref_i tensor per member."""
+    from safetensors.torch import save_file
+    members, tensors = [], {}
+    for i, it in enumerate(items):
+        z = it["latent"].detach().cpu().contiguous()
+        audio = it["kind"] == "audio"
+        members.append({
+            "name": it["name"], "kind": it["kind"], "_format_version": 4,
+            "latent_h": 0 if audio else int(z.shape[3]), "latent_w": 0 if audio else int(z.shape[4]),
+            "latent_t": int(z.shape[-1] if audio else z.shape[2]), "mode": "encode",
+            "source": "audio" if audio else "image", "source_shape": "x".join(str(n) for n in z.shape[1:]),
+            "pool": it.get("pool", ""), "optimize_steps": 0, "tags": [it.get("angle", "")] if it.get("angle") else [],
+            "description": description, "concept_type": "voice" if audio else "identity", "sample_rate": 32000,
+        })
+        tensors[f"ref_{i}"] = z
+    meta = {"_format_version": 5, "kind": "bundle", "name": name, "members": members}
+    tmp = path + ".tmp"
+    save_file(tensors, tmp, metadata={"refmod_meta": json.dumps(meta)})
+    os.replace(tmp, path)
+    return path
+
+
+class LCH3RefModMaker:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "pictures": ("IMAGE", {"tooltip": "The angles, as a batch or a list: every picture becomes its own "
+                                                  "reference. Sizes can differ in a list."}),
+                "vae": ("VAE", {"tooltip": "H3 video VAE."}),
+                "name": ("STRING", {"default": "my_character", "tooltip": "File name. A taken name gets _2, _3 ..."}),
+                "names": ("STRING", {"default": NAMES, "tooltip": "One name per picture, in order, split by commas. "
+                                                                  "Pictures past the list get picture_6, picture_7 ..."}),
+                "short_edge": ("INT", {"default": 1024, "min": 256, "max": 2048, "step": 32,
+                                       "tooltip": "Pictures are shrunk to this short edge (never enlarged). "
+                                                  "Each one costs about 1280 tokens at 1024."}),
+                "save": ("BOOLEAN", {"default": True, "tooltip": "Save to models/refmods. Off = use it this run only."}),
+            },
+            "optional": {
+                "voice": ("AUDIO", {"tooltip": "A clip of the voice, saved as the last member (<Audio n>)."}),
+                "audio_vae": ("VAE", {"tooltip": "H3 audio VAE, for the voice clip."}),
+                "voice_seconds": ("FLOAT", {"default": 20.0, "min": 1.0, "max": 60.0, "step": 1.0,
+                                            "tooltip": "The voice clip is cut to this length."}),
+                "subfolder": ("STRING", {"default": "", "tooltip": "Folder inside models/refmods."}),
+            },
+        }
+
+    INPUT_IS_LIST = True
+    RETURN_TYPES = (REFMOD_TYPE, "STRING", "IMAGE")
+    RETURN_NAMES = ("refmod", "info", "pictures")
+    OUTPUT_TOOLTIPS = ("Plug into LC H3 RefMod Apply (works without saving).",
+                       "Members in order and where the file was saved.",
+                       "The pictures as they were encoded.")
+    FUNCTION = "make"
+    OUTPUT_NODE = True
+    CATEGORY = "LC AV/H3 Long Video"
+    DESCRIPTION = ("Makes a RefMod: every picture in the batch becomes its own H3 reference (face, three-quarter, "
+                   "side, back, full body ...), plus an optional voice. Saves to models/refmods in the format "
+                   "ComfyUI-MiniMaxH3Mod reads too.")
+
+    def make(self, pictures, vae, name, names, short_edge, save, voice=None, audio_vae=None, voice_seconds=None,
+             subfolder=None):
+        one = lambda v, d=None: (v[0] if isinstance(v, list) and v else (d if isinstance(v, list) or v is None else v))
+        vae, name, names, short_edge, save = one(vae), one(name, ""), one(names, ""), one(short_edge, 1024), one(save, True)
+        voice, audio_vae, voice_seconds, subfolder = one(voice), one(audio_vae), one(voice_seconds, 20.0), one(subfolder, "")
+        name = re.sub(r"[^\w\-. ]", "_", str(name or "").strip()).strip(". ") or "my_character"
+        labels = [re.sub(r"[^\w\-]", "_", n.strip()) for n in str(names or "").split(",") if n.strip()]
+        frames = [img[b:b + 1] for img in (pictures or []) if img is not None for b in range(img.shape[0])]
+        items, shown = [], []
+        for i, frame in enumerate(frames):
+            fitted = _fit(frame, short_edge)
+            z = vae.encode(fitted)
+            if z.ndim == 4:
+                z = z.unsqueeze(2)
+            angle = labels[i] if i < len(labels) else f"picture_{i + 1}"
+            items.append({"name": f"{name}_{angle}", "kind": "image", "latent": z, "angle": angle,
+                          "pool": f"{fitted.shape[2]}x{fitted.shape[1]}px (short edge {short_edge})"})
+            shown.append(fitted)
+        if voice is not None:
+            if audio_vae is None:
+                raise ValueError("LC H3 RefMod Maker: the voice clip needs audio_vae plugged in.")
+            it = _voice_item(voice, audio_vae, float(voice_seconds))
+            it["name"] = f"{name}_voice"
+            items.append(it)
+        if not items:
+            raise ValueError("LC H3 RefMod Maker: plug in at least one picture or a voice clip.")
+        count = {}
+        lines = []
+        for it in items:
+            lab = LABEL[it["kind"]]
+            count[lab] = count.get(lab, 0) + 1
+            lines.append(f"<{lab} {count[lab]}> {it['name']}")
+        tokens = sum((it["latent"].shape[3] // 2) * (it["latent"].shape[4] // 2) for it in items if it["kind"] == "image")
+        lines.append(f"{tokens} picture tokens")
+        if save:
+            sub = re.sub(r"[^\w\-. /\\]", "_", str(subfolder or "")).strip("/\\ ")
+            if ".." in sub.replace("\\", "/").split("/"):
+                raise ValueError("subfolder can't leave models/refmods.")
+            root = folder_paths.get_folder_paths(FOLDER)[0]
+            path = save_bundle(_free_path(os.path.join(root, sub), name), name, items)
+            lines.append("saved " + os.path.relpath(path, root))
+        preview = _strip(shown) if shown else torch.zeros(1, 64, 64, 3)
+        return {"ui": {"text": ["\n".join(lines)]}, "result": (items, "\n".join(lines), preview)}
+
+
+NODE_CLASS_MAPPINGS = {"LCH3RefModMaker": LCH3RefModMaker, "LCH3RefModLoad": LCH3RefModLoad,
+                       "LCH3RefModApply": LCH3RefModApply}
+NODE_DISPLAY_NAME_MAPPINGS = {"LCH3RefModMaker": "LC H3 RefMod Maker (BETA) 🎴",
+                              "LCH3RefModLoad": "LC H3 RefMod Loader (BETA) 🎴",
+                              "LCH3RefModApply": "LC H3 RefMod Apply (BETA) 🎴"}

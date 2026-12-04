@@ -16,6 +16,9 @@ Registered class IDs:
 * LCGetLatentSize
 * LCH3AudioSync
 * LCH3Make
+* LCH3RefModApply
+* LCH3RefModLoad
+* LCH3RefModMaker
 * LCH3SaveToStory
 * LCH3ShotCard
 * LCH3Story

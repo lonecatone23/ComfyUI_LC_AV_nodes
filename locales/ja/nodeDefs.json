@@ -455,7 +455,7 @@
     }
   },
   "LCH3AudioSync": {
-    "description": "MiniMax H3 の動画に、モデルが作り出す音ではなくあなたのトラックを演奏させます。latent とサンプラーの間に入れてください。録音は音声側に固定して入れられるため、モデルは口元を含め、それに合う映像だけを決めます。クリップの長さは latent で決まり、トラックが短い場合は無音で埋めるかループします。H3 は約15秒で学習されています。",
+    "description": "MiniMax H3 の動画に、モデルが作り出す音ではなくあなたのトラックを演奏させます。latent とサンプラーの間に入れてください。録音は音声側に固定して入れられるため、モデルは口元を含め、それに合う映像だけを決めます。クリップの長さは latent で決まり、トラックが短い場合は無音で埋めるかループします。H3 は約15秒で学習されています。FL2VA と開始フレームで使ってください。REF2VA では、声のテイクや話者が変わる所で映像が飛ぶことがあります。",
     "inputs": {
       "latent": {
         "tooltip": "H3 ノード(Empty MiniMax H3 AV Latent、Image to Video、Reference to Video など)からの、映像と音の latent です。"
@@ -841,13 +841,13 @@
     }
   },
   "LCDialogue": {
-    "description": "台本を読み上げます：話者ごとの声（models/voices/<name>.wav）、セリフごとの感情ミックス、セリフ途中での感情の切り替え。transcript = 誰がいつ何を言ったか、timings = 同じ内容の JSON。",
+    "description": "台本を読み上げます：話者ごとの声（models/voices/<name>.wav）、行ごとの感情ミックス、1行1テイク（takes = split at tags なら行の途中で感情を切り替え）。transcript = 誰がいつ何を言ったか、timings = 同じ内容の JSON。",
     "inputs": {
       "engine": {
         "tooltip": "音声エンジン（LC IndexTTS Engine）。"
       },
       "script": {
-        "tooltip": "[話者|感情:重み,...] セリフ。[Haley|bitter] は保存した感情 'Haley bitter'(LC Emotion Editor)があればそれを、なければ 'bitter' を使います。行の中の感情タグはそこから感情を切り替えます。[pause:600ms] で間を入れます。# で始まる行はスキップされます。"
+        "tooltip": "[話者|感情:重み,...] セリフ。[Haley|bitter] は保存した感情 'Haley bitter'(LC Emotion Editor)があればそれを、なければ 'bitter' を使います。takes = split at tags なら、行の中の感情タグはそこから感情を切り替えます。[pause:600ms] で間を入れます。# で始まる行はスキップされます。"
       },
       "default_voice": {
         "tooltip": "[Speaker] のないセリフと、models/voices にクリップがない話者に使う声。"
@@ -887,6 +887,9 @@
       },
       "voices": {
         "tooltip": "LC Load Voice のキャスト：全員の声を 1 本の線で、台本の名前付きで。上のスロットや models/voices より優先します。"
+      },
+      "takes": {
+        "tooltip": "one per line：各行を1テイクで、その行の最初の感情で録ります。感情がはっきりし、MiniMax H3 Audio Sync が飛ぶ継ぎ目もありません。行内の [pause] は「...」として話されます。split at tags：行内の感情・ポーズタグで新しいテイクになり、行の途中で感情を切り替えられます。"
       }
     }
   },
@@ -1412,6 +1415,102 @@
       },
       "6": {
         "tooltip": "relay をつないだとき：LC Save Video の relay 入力用のつないだクリップ。数フレームずつ保存されます。"
+      }
+    }
+  },
+  "LCH3RefModLoad": {
+    "description": "models/refmods から RefMod（latent として保存した H3 リファレンス）を読み込みます。LC H3 RefMod Apply につないでください。",
+    "inputs": {
+      "refmod": {
+        "tooltip": "ComfyUI/models/refmods の RefMod ファイル（バンドルまたは単体）。"
+      },
+      "use": {
+        "tooltip": "everything：全メンバー。pictures：画像と動画のみ。voice：音声メンバーのみ。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "LC H3 RefMod Apply につなぎます。"
+      },
+      "1": {
+        "tooltip": "読み込んだメンバーとそれぞれの種類。"
+      }
+    }
+  },
+  "LCH3RefModApply": {
+    "description": "RefMod のリファレンス（と任意の声クリップ）を H3 conditioning に追加します。FL2VA と REF2VA の両方で動きます。Apply をつなげて RefMod を重ねられます。info は追加したラベル（例：<Picture 1> から <Picture 5>）を一覧にするので、プロンプトで使えます。",
+    "inputs": {
+      "conditioning": {
+        "tooltip": "H3 の positive：FL2VA（Image To Video）または REF2VA。"
+      },
+      "strength": {
+        "tooltip": "1.0 = リファレンスそのまま。下げるとぼかしてゆるいヒントにします。0 は何も追加しません。"
+      },
+      "refmod": {
+        "tooltip": "LC H3 RefMod Loader から。"
+      },
+      "voice": {
+        "tooltip": "もう1つの <Audio n> として追加する声クリップ（audio_vae が必要）。プロンプトに \"in the voice from <Audio n>\" と書きます。"
+      },
+      "audio_vae": {
+        "tooltip": "声クリップ用の H3 オーディオ VAE。"
+      },
+      "voice_seconds": {
+        "tooltip": "声クリップはこの長さに切られます。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "リファレンスを追加した conditioning。"
+      },
+      "1": {
+        "tooltip": "このノードが追加したラベル（1行に1つ：<Picture n>、<Audio n>…）。プロンプトで使います。"
+      }
+    }
+  },
+  "LCH3RefModMaker": {
+    "description": "RefMod を作ります：バッチの各画像がそれぞれ独立した H3 リファレンス（正面の顔、斜め、横、後ろ、全身…）になり、声も追加できます。models/refmods に保存し、ComfyUI-MiniMaxH3Mod でも読めます。",
+    "inputs": {
+      "pictures": {
+        "tooltip": "各アングルをバッチまたはリストで：各画像が独立したリファレンスになります。リストならサイズが違っても構いません。"
+      },
+      "vae": {
+        "tooltip": "H3 ビデオ VAE。"
+      },
+      "name": {
+        "tooltip": "ファイル名。使用済みの名前には _2、_3… が付きます。"
+      },
+      "names": {
+        "tooltip": "画像ごとに1つの名前を順番に、カンマ区切りで。リストより多い画像は picture_6、picture_7… になります。"
+      },
+      "short_edge": {
+        "tooltip": "画像はこの短辺まで縮小されます（拡大はしません）。1024 で1枚あたり約 1280 トークン。"
+      },
+      "save": {
+        "tooltip": "models/refmods に保存。オフ = この実行だけで使います。"
+      },
+      "voice": {
+        "tooltip": "声のクリップ。最後のメンバー（<Audio n>）として保存されます。"
+      },
+      "audio_vae": {
+        "tooltip": "声のクリップ用の H3 オーディオ VAE。"
+      },
+      "voice_seconds": {
+        "tooltip": "声のクリップはこの長さに切られます。"
+      },
+      "subfolder": {
+        "tooltip": "models/refmods 内のフォルダ。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "LC H3 RefMod Apply につなぎます（保存しなくても使えます）。"
+      },
+      "1": {
+        "tooltip": "順番どおりのメンバーと保存先。"
+      },
+      "2": {
+        "tooltip": "エンコードされたときの画像。"
       }
     }
   }

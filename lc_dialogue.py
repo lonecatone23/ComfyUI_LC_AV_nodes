@@ -2,7 +2,8 @@
 LC Dialogue
 -----------
 Turns a script into one spoken track. Every line names its speaker and can carry its own emotion mix; an emotion tag
-inside a line switches the feeling mid-sentence. The speech engine plugs in (LC IndexTTS Engine today), so the script
+inside a line switches the feeling mid-sentence
+when takes = split at tags (the default, one per line, keeps each line one take: clearer feeling, no seams). The speech engine plugs in (LC IndexTTS Engine today), so the script
 format stays the same when other engines are added.
 
     [Alice|angry:0.6,sad:0.3] You're late again.
@@ -29,6 +30,26 @@ _AUDIO_EXT = (".wav", ".flac", ".mp3", ".ogg", ".m4a")
 _RATES = {"slow": 0, "normal": None, "fast": 3}
 
 _cache = {}  # rendered pieces: editing one line only re-renders that line
+TAKES = ["one per line", "split at tags"]
+
+
+def _one_take(pieces):
+    """A line's pieces -> one piece: the text joined (an inner pause becomes '...'), the first emotion kept.
+    Returns (pieces, how many later emotion switches were dropped)."""
+    texts, first, dropped = [], None, 0
+    for text, mix, strength, rate in pieces:
+        if mix is None:  # [pause:x] inside the line
+            if texts:
+                texts[-1] = texts[-1].rstrip() + " ..."
+            continue
+        if first is None:
+            first = (mix, strength, rate)
+        elif (mix, strength, rate) != first:
+            dropped += 1
+        texts.append(text)
+    if first is None:
+        return pieces, 0
+    return [(" ".join(texts), *first)], dropped
 
 
 def _voice_dirs():
@@ -246,7 +267,7 @@ class LCDialogue:
                     "[Alice|sad] I'm fine. [angry:0.9] I said I'm fine!",
                     "tooltip": "[Speaker|emotion:weight,...] line. [Haley|bitter] uses the saved emotion 'Haley "
                                "bitter' (LC Emotion Editor) when there is one, then 'bitter'. An emotion tag inside a line switches the feeling from "
-                               "there. [pause:600ms] adds a pause. Lines starting with # are skipped."}),
+                               "there when takes = split at tags. [pause:600ms] adds a pause. Lines starting with # are skipped."}),
                 "default_voice": (["(none)"] + _voice_files(), {"tooltip": "Voice for lines with no [Speaker], and "
                                   "for speakers with no clip in models/voices."}),
                 "gap": ("FLOAT", {"default": 0.35, "min": 0.0, "max": 5.0, "step": 0.05,
@@ -260,7 +281,14 @@ class LCDialogue:
             },
             "optional": {"voices": ("LC_VOICES", {"tooltip": "The cast from LC Load Voice: every voice on one wire, "
                                                   "each with its script name. Beats a file with the same name in "
-                                                  "models/voices."})},
+                                                  "models/voices."}),
+                         "takes": (TAKES, {"default": TAKES[0],
+                                           "tooltip": "one per line: each line is one recording, with the line's "
+                                                      "first emotion. Clearer feeling, and no seams for MiniMax H3 "
+                                                      "Audio Sync to jump on. A [pause] inside the line becomes a "
+                                                      "spoken '...'. split at tags: an emotion or pause tag inside a "
+                                                      "line starts a new recording, so the feeling can switch "
+                                                      "mid-line."})},
         }
 
     RETURN_TYPES = ("AUDIO", "STRING", "STRING", "STRING")
@@ -268,9 +296,10 @@ class LCDialogue:
     FUNCTION = "speak"
     CATEGORY = "LC AV/voice"
     DESCRIPTION = ("Speaks a script: a voice per speaker (models/voices/<name>.wav), an emotion mix per line, and "
-                   "emotion changes mid-line. transcript = who says what, when; timings = the same as JSON.")
+                   "one take per line (or emotion changes mid-line with takes = split at tags). transcript = who says what, when; timings = the same as JSON.")
 
-    def speak(self, engine, script, default_voice="(none)", gap=0.35, seed=8675309, even_lines=True, **wired):
+    def speak(self, engine, script, default_voice="(none)", gap=0.35, seed=8675309, even_lines=True, takes=TAKES[0],
+              **wired):
         import hashlib
 
         import comfy.model_management as mm
@@ -290,6 +319,11 @@ class LCDialogue:
         lines = _parse(script, engine.emotions())
         if not lines:
             raise ValueError("LC Dialogue: the script has no lines.")
+        dropped = 0
+        if takes != "split at tags":
+            for ln in lines:
+                ln["pieces"], d = _one_take(ln["pieces"])
+                dropped += d
         voices, clips, missing = {}, {}, []
         for ln in lines:
             name = ln["speaker"]
@@ -360,6 +394,9 @@ class LCDialogue:
                                for t in timings)
         info = (f"{engine.name}: {len(lines)} lines, {idx} pieces ({fresh} rendered, {idx - fresh} reused), "
                 f"{wave.shape[-1] / sr:.1f} s, {len({(ln['speaker'] or '').strip().lower() for ln in lines})} speakers.")
+        if dropped:
+            info += (f" One take per line: {dropped} mid-line emotion switch{'es' if dropped > 1 else ''} followed the "
+                     f"line's first emotion (takes = split at tags keeps them).")
         return ({"waveform": torch.from_numpy(wave)[None], "sample_rate": sr}, json.dumps(timings, indent=1), info, transcript)
 
 

@@ -455,7 +455,7 @@
     }
   },
   "LCH3AudioSync": {
-    "description": "让 MiniMax H3 视频按你的音轨表演,而不是配上模型自己编的声音。放在 latent 和 sampler 之间。你的录音进入声音部分并保持不动,模型只需决定与之匹配的画面,包括口型。片段长度由 latent 决定;音轨较短时用静音填充或循环。H3 的训练时长约 15 秒。",
+    "description": "让 MiniMax H3 视频按你的音轨表演,而不是配上模型自己编的声音。放在 latent 和 sampler 之间。你的录音进入声音部分并保持不动,模型只需决定与之匹配的画面,包括口型。片段长度由 latent 决定;音轨较短时用静音填充或循环。H3 的训练时长约 15 秒。配合 FL2VA 和起始帧使用：在 REF2VA 上，画面可能会在声音换段或换说话人的地方跳动。",
     "inputs": {
       "latent": {
         "tooltip": "来自 H3 节点的画面与声音 latent（Empty MiniMax H3 AV Latent、Image to Video、Reference to Video...）。"
@@ -841,13 +841,13 @@
     }
   },
   "LCDialogue": {
-    "description": "朗读剧本：每位说话人一个声音（models/voices/<name>.wav），每句一个情绪混合，句中也能切换情绪。transcript = 谁在何时说了什么；timings = 同样内容的 JSON。",
+    "description": "朗读剧本：每位说话人一个声音（models/voices/<name>.wav），每句一个情绪混合，每句一段录音（takes = split at tags 时句中也能切换情绪）。transcript = 谁在何时说了什么；timings = 同样内容的 JSON。",
     "inputs": {
       "engine": {
         "tooltip": "语音引擎（LC IndexTTS Engine）。"
       },
       "script": {
-        "tooltip": "[说话人|情绪:权重,...] 台词。[Haley|bitter] 优先使用保存的情绪 'Haley bitter'（LC Emotion Editor），其次是 'bitter'。台词中的情绪标签会从那里开始切换情绪。[pause:600ms] 加一个停顿。以 # 开头的行会被跳过。"
+        "tooltip": "[说话人|情绪:权重,...] 台词。[Haley|bitter] 优先使用保存的情绪 'Haley bitter'（LC Emotion Editor），其次是 'bitter'。takes = split at tags 时，台词中的情绪标签会从那里开始切换情绪。[pause:600ms] 加一个停顿。以 # 开头的行会被跳过。"
       },
       "default_voice": {
         "tooltip": "没有 [Speaker] 的台词，以及在 models/voices 中没有音频的说话人，都使用这个声音。"
@@ -887,6 +887,9 @@
       },
       "voices": {
         "tooltip": "来自 LC Load Voice 的角色表：所有声音在一根线上，各自带剧本里的名称。优先于上面的槽位和 models/voices。"
+      },
+      "takes": {
+        "tooltip": "one per line：每句一段录音，使用该句的第一个情绪。情绪更清晰，MiniMax H3 Audio Sync 也没有接缝可跳。句中的 [pause] 会变成说出的“...”。split at tags：句中的情绪或停顿标签会开始一段新录音，情绪可在句中切换。"
       }
     }
   },
@@ -1412,6 +1415,102 @@
       },
       "6": {
         "tooltip": "接了 relay 时：给 LC Save Video 的 relay 输入的拼接片段，一次保存几帧。"
+      }
+    }
+  },
+  "LCH3RefModLoad": {
+    "description": "从 models/refmods 加载 RefMod（保存为 latent 的 H3 参考）。接到 LC H3 RefMod Apply。",
+    "inputs": {
+      "refmod": {
+        "tooltip": "ComfyUI/models/refmods 里的 RefMod 文件（bundle 或单个文件）。"
+      },
+      "use": {
+        "tooltip": "everything：全部成员。pictures：只用图片和视频。voice：只用音频成员。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "接到 LC H3 RefMod Apply。"
+      },
+      "1": {
+        "tooltip": "加载了哪些成员，以及每个的类型。"
+      }
+    }
+  },
+  "LCH3RefModApply": {
+    "description": "把 RefMod 参考（和可选的声音片段）加入 H3 conditioning。适用于 FL2VA 和 REF2VA。串联多个 Apply 可叠加 RefMod。info 列出新增的标签（如 <Picture 1> 到 <Picture 5>），用于提示词。",
+    "inputs": {
+      "conditioning": {
+        "tooltip": "H3 positive：FL2VA（Image To Video）或 REF2VA。"
+      },
+      "strength": {
+        "tooltip": "1.0 = 完整参考。调低会把它模糊成宽松的提示。0 不添加任何内容。"
+      },
+      "refmod": {
+        "tooltip": "来自 LC H3 RefMod Loader。"
+      },
+      "voice": {
+        "tooltip": "作为另一个 <Audio n> 加入的声音片段（需要 audio_vae）。在提示词里写：\"in the voice from <Audio n>\"。"
+      },
+      "audio_vae": {
+        "tooltip": "H3 音频 VAE，用于声音片段。"
+      },
+      "voice_seconds": {
+        "tooltip": "声音片段会被裁到这个长度。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "加入了参考的 conditioning。"
+      },
+      "1": {
+        "tooltip": "本节点新增的标签，每行一个（<Picture n>、<Audio n>…），在提示词里用它们。"
+      }
+    }
+  },
+  "LCH3RefModMaker": {
+    "description": "制作 RefMod：批次中的每张图片都成为独立的 H3 参考（正脸、四分之三侧、侧面、背面、全身……），另可加入声音。保存到 models/refmods，ComfyUI-MiniMaxH3Mod 也能读取。",
+    "inputs": {
+      "pictures": {
+        "tooltip": "各个角度，以批次或列表形式：每张图片成为独立的参考。列表中的尺寸可以不同。"
+      },
+      "vae": {
+        "tooltip": "H3 视频 VAE。"
+      },
+      "name": {
+        "tooltip": "文件名。名称已被占用时会加上 _2、_3……"
+      },
+      "names": {
+        "tooltip": "每张图片一个名称，按顺序，用逗号分隔。超出列表的图片命名为 picture_6、picture_7……"
+      },
+      "short_edge": {
+        "tooltip": "图片会缩小到这个短边（从不放大）。1024 时每张约 1280 个 token。"
+      },
+      "save": {
+        "tooltip": "保存到 models/refmods。关闭 = 只在本次运行中使用。"
+      },
+      "voice": {
+        "tooltip": "一段声音片段，作为最后一个成员保存（<Audio n>）。"
+      },
+      "audio_vae": {
+        "tooltip": "H3 音频 VAE，用于声音片段。"
+      },
+      "voice_seconds": {
+        "tooltip": "声音片段会被裁到这个长度。"
+      },
+      "subfolder": {
+        "tooltip": "models/refmods 中的文件夹。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "接到 LC H3 RefMod Apply（不保存也能用）。"
+      },
+      "1": {
+        "tooltip": "按顺序列出的成员，以及文件保存的位置。"
+      },
+      "2": {
+        "tooltip": "编码时的图片。"
       }
     }
   }

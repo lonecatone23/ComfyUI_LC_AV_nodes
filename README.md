@@ -180,7 +180,8 @@ ComfyUI/
 - One speaker per node; **voice_name** is the name the script uses. Chain several for the whole cast on one wire.
 
 **LC Dialogue 🗣️**
-- IndexTTS-2 speaks the script: a voice and an emotion mix per line, and the feeling can change mid-line.
+- IndexTTS-2 speaks the script: a voice and an emotion mix per line.
+- **takes**: **one per line** (default) speaks each line in one take with its first emotion. The feeling comes through clearer and H3 Audio Sync gets no seams to jump on. **split at tags** lets an emotion tag change the feeling mid-line, one take per piece.
 - Edit one line and only that line renders again. 💡 Keep the seed on **fixed** or every line renders again.
 
 **LC Voice Changer 🔁 (BETA)**
@@ -211,8 +212,8 @@ ComfyUI/
 - One line per turn: `[Speaker|emotion:weight] text`. Emotions: happy, angry, sad, afraid, disgusted, melancholic, surprised, calm.
     - The weights are shares of the mix: IndexTTS-2 holds the whole mix at 0.8 or less, so `sad:0.5,angry:0.3` and `sad:1,angry:0.6` sound the same.
 - `valence` (unpleasant to pleasant) and `arousal` (calm to energetic) go from -1 to 1.
-- `[angry:0.9]` inside a line switches the feeling from that word on. `[neutral]` clears it.
-- `[pause:600ms]` for a beat, `rate:slow` / `rate:fast`. Commas, periods and question marks do the timing too.
+- `[angry:0.9]` inside a line switches the feeling from that word on with **takes** = **split at tags**. On **one per line** the line keeps its first emotion: give the new feeling its own line. `[neutral]` clears it.
+- `[pause:600ms]` for a beat (on **one per line** it becomes a spoken "..."), `rate:slow` / `rate:fast`. Commas, periods and question marks do the timing too.
 - `[Haley|bitter]` uses a saved emotion from LC Emotion Editor.
 - Lines starting with `#` are skipped (handy for notes to yourself).
 
@@ -302,11 +303,24 @@ Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the s
 **LC H3 Audio Sync (BETA) 🎤**
 - Makes an H3 video perform YOUR track (a song, a line of dialogue) instead of sound the model invents. Put it between the latent and the sampler.
 - Your recording is locked into the sound half, so the model only decides the picture that fits it, mouth included.
+- ⚠️ **Use FL2VA with a start frame.** On **REF2VA** the picture jumps (people pop to a new spot, hands drop, the background shifts) just before a new voice take or a new speaker. FL2VA with a start frame stayed clean on the same tracks.
+    - 💡 Leave **LC Dialogue**'s **takes** on **one per line**: fewer seams to jump on, and clearer feeling.
 - 💡 Wire the H3 **positive** conditioning through it too: the track is also handed to H3 as a clean guide.
 - ✋ **Put each line in the prompt with its time:** `At 0 seconds she says, "Hello there."` H3 moves the mouth when the prompt says the words are spoken, not when it hears them. Without the time she talks over the silence instead.
 - **start_seconds** picks where in the track the clip starts. A track shorter than the clip is filled with **silence** or **loop**ed.
 - The **audio** output is the track cut to the clip's length: wire it to the save node so picture and sound end together.
 - ⚠️ H3 was trained to about 15 s; longer clips get a warning in **info**.
+
+**LC H3 RefMod Maker (BETA) 🎴** + **LC H3 RefMod Loader (BETA) 🎴** + **LC H3 RefMod Apply (BETA) 🎴**
+- **Maker**: every picture in the batch becomes its own reference, plus an optional **voice** clip. Saves to `models/refmods/<name>`. **names** labels them in order (face, three_quarter, side, back, full_body).
+    - 💡 Example workflow: `Lonecat's Krea2 RefMod Maker V1.0` makes the 5 angles from one picture with Krea 2 Identity Edit, stops at the Final Gate, then saves the pictures and the RefMod.
+- A RefMod is an H3 reference saved as latents: pictures and voices encoded once, kept in `models/refmods`, added to any H3 conditioning in no time. Reads the bundles and single files made with **ComfyUI-MiniMaxH3Mod**.
+- ✋ **Works on FL2VA.** Wire Apply after **MiniMax H3 Image To Video**'s positive: the start frame sets the scene, the RefMod keeps the person.
+    - 💡 Save the angles as **separate pictures** (face, three-quarter, side, back, full body) on a plain grey background. In my tests it raised the face match from 0.36 - 0.59 to 0.44 - 0.72, and on a turnaround (starts with her back to the camera) from under 0.10 to 0.24 - 0.73.
+- **use** (Loader): **everything**, **pictures** only, or **voice** only.
+- **strength**: 1.0 = the full reference. Lower blurs it toward a loose hint.
+- **voice** (Apply): any clip of the voice plus the H3 **audio VAE**. It becomes one more `<Audio n>`: add "She speaks in the voice from <Audio 1>." to the prompt. **voice_seconds** cuts the clip (20 s).
+- **info** lists the labels this node added (`<Picture 1>` to `<Picture 5>`, `<Audio 1>`). Name them in the prompt. Chain Apply nodes to stack RefMods: the numbers carry on.
 
 **LC H3 Extend (BETA) 🔗** + **LC H3 Extend Join 🔗**
 - The Showrunner's keep-rolling join for any clip: an H3 render, another model's video or a real one. The last 1.6 s of your clip is pinned at the start of the new part, so motion, faces and sound carry straight on.

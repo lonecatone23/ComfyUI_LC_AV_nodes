@@ -73,7 +73,8 @@ class LCH3AudioSync:
         "Makes a MiniMax H3 video perform your track instead of sound the model invents. Put it between the latent and "
         "the sampler. Your recording goes into the sound half and is held still, so the model only decides the picture "
         "that fits it, mouth included. The clip's length comes from the latent; a shorter track is filled with silence "
-        "or looped. H3 was trained to about 15 seconds."
+        "or looped. H3 was trained to about 15 seconds. Use it with FL2VA and a start frame: on REF2VA the picture "
+        "can jump where the voice changes takes or speakers."
     )
 
     def sync(self, latent, audio_vae, audio, start_seconds=0.0, when_short="silence", positive=None):
