@@ -1513,5 +1513,136 @@
         "tooltip": "エンコードされたときの画像。"
       }
     }
+  },
+  "LCH3VoiceDesign": {
+    "description": "MiniMax H3 で声をデザインします：性別、年齢、言語、アクセント、声質、セリフのトーン。映像は捨てて、音が声になります。任意の voice clip で、同じ人を別の言語やアクセントで話させます。",
+    "inputs": {
+      "voice_name": {
+        "tooltip": "話者の名前。LC Save Audio の voice_name につなぐと、声が models/voices に保存され LC Load Voice で使えます。"
+      },
+      "age": {
+        "tooltip": "年齢は音程だけでなく声の質感に出ます。10〜80 歳すべて年齢どおりにテスト済み。"
+      },
+      "language": {
+        "tooltip": "セリフはこの言語で書きます。15 言語すべてネイティブのアクセントでテスト済み。"
+      },
+      "accent": {
+        "tooltip": "native = その言語本来のアクセント。別の言語で他のアクセントを選ぶと、そのアクセントの話者になります（日本語を話すアメリカ人）。"
+      },
+      "texture": {
+        "tooltip": "声そのものの音。"
+      },
+      "line": {
+        "tooltip": "話す内容。選んだ言語で書きます。約 5 秒の発話が 124 フレームのテイクに収まります。長いセリフはもっとフレームが必要です。"
+      },
+      "tone": {
+        "tooltip": "セリフの言い方。言語に関係なく英語で。感情はここに書きます：'starts quiet and shaky, then shouts the last word'。"
+      },
+      "details": {
+        "tooltip": "その人についてのその他：'a tired night-shift nurse'、'a cheerful radio host'。"
+      },
+      "voice_clip": {
+        "tooltip": "残したい声（LC Load Audio で読んだ保存済みの声）。同じ人が新しいセリフを話します。同じクリップを MiniMax H3 Reference to Video の ref_audio_0 にもつなぎます。言語、アクセント、演技は設定に従い、年齢と音程はクリップのまま（LC Voice Shaper で動かします）。"
+      },
+      "script": {
+        "tooltip": "声を作るための固定台本：感情が移り変わる 13 秒のテイクで、保存した声に幅が出ます。line と tone を置き換えます。今は英語のみ。Custom は line と tone を使います。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "H3 プロンプト。"
+      },
+      "1": {
+        "tooltip": "LC Transcribe のチェック用の 2 文字の言語コード。"
+      },
+      "2": {
+        "tooltip": "話者の名前。"
+      },
+      "3": {
+        "tooltip": "H3 に頼んだ人物を、ふつうの言葉で。"
+      },
+      "4": {
+        "tooltip": "テイクのフレーム数（24 fps）：固定台本は 313（13 秒）、カスタムのセリフは 5〜15 秒。レンダーノードの length につなぎます。"
+      }
+    }
+  },
+  "LCH3Dialogue": {
+    "description": "台本から作る会話シーン：1 行に 1 つの MiniMax H3 テイク、話者それぞれの保存した声で、順番につなぎます。LC Vision モデルをつなぐと、短いトーンタグを演技の指示に書き直し、言葉を読み上げ向けに整えます。",
+    "inputs": {
+      "model": {
+        "tooltip": "MiniMax H3 モデル（FL2VA）。使うなら turbo LoRA と sigma shift も。テイクは 512 x 512 でレンダリングし、音だけを残します。"
+      },
+      "clip": {
+        "tooltip": "H3 テキストエンコーダー（Qwen3-VL）。"
+      },
+      "video_vae": {
+        "tooltip": "H3 ビデオ VAE。"
+      },
+      "audio_vae": {
+        "tooltip": "H3 オーディオ VAE。"
+      },
+      "voices": {
+        "tooltip": "LC Load Voice 🎙️ からのキャスト（話者ごとに 1 つずつつなぐ）。台本の話者名はここの voice_name と一致させます。"
+      },
+      "script": {
+        "tooltip": "1 行ずつ：[Name|tone] words。[pause:1.5]（または [pause:400ms]）を単独の行か行の中に書くと、そこに無音が入ります。tone は何をしているかではなく、どう聞こえるか：'a quick laugh, then bright and flirty on Me' のほうが 'cheeky, wiping the bar' より効きます。1 テイクに収まらない長い行（約 15 秒）は文末で分けます。"
+      },
+      "seed": {
+        "tooltip": "n 行目は seed + n - 1 を使います。変えた行は作り直し、他はメモリから戻ります。seed を変えると全行作り直し。"
+      },
+      "steps": {
+        "tooltip": "turbo LoRA なら 8。"
+      },
+      "vision": {
+        "tooltip": "LC Vision Loader 🔭：fix_tones と fix_text を動かします。1 シーンに短い回答 1 回。つながない場合、台本はそのまま使われます。"
+      },
+      "fix_tones": {
+        "tooltip": "LC Vision が必要。短いトーンタグを声だけの演技指示に書き直します（声の動き、どの言葉に乗るか）。テストではっきり生き生きしました。体の動きは外されます。"
+      },
+      "fix_text": {
+        "tooltip": "LC Vision が必要。各行の言語でスペルを直し、数字や記号を読み方どおりに書き、ト書きや絵文字を消します。翻訳や言い換えはしません。フィラーや混ざった言語はそのまま。"
+      },
+      "room": {
+        "tooltip": "彼らの周りで聞こえる音：ルームトーン、グラスを置く音、窓の雨。ここに声や話し声は書かないこと：H3 が言葉を作り出します。"
+      },
+      "gap": {
+        "tooltip": "行と行の間の無音（秒）。台本の [pause:1.5] がそこで代わりになります。"
+      },
+      "lead": {
+        "tooltip": "cue sheet のみ：ショットで声が始まる前の映像の秒数。声をそこにロックし、その後には何も置かないこと。残りは H3 が埋めます。"
+      },
+      "tail": {
+        "tooltip": "cue sheet のみ：声が終わった後の映像の秒数。ショットは 3 秒より短くなりません。"
+      },
+      "level": {
+        "tooltip": "全行を同じ音量（level_lufs）にそろえ、ピークリミッターをかけます。H3 のテイクは 5〜6 dB ずれることがあります。"
+      },
+      "level_lufs": {
+        "tooltip": "ネット動画は -16。放送は -23。"
+      },
+      "room_fill": {
+        "tooltip": "テイクから集めたルームトーンでギャップや間を埋めるので、行の間で部屋が無音に落ちません。シーンのみ：クリップはそのまま。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "シーン：全行を順番に、ギャップと間つき、モノラル。1 ファイル。"
+      },
+      "1": {
+        "tooltip": "各テイクを個別に、トリム済み、順番に（リスト：次のノードはクリップごとに動きます。例：LC Save Audio が cue_001、cue_002 ... を保存）。"
+      },
+      "2": {
+        "tooltip": "実際に使った台本（fix_tones / fix_text の後）。script に貼り戻せば残したり編集したりできます。"
+      },
+      "3": {
+        "tooltip": "テイクごとに 1 行、時間つき：0:01.20 - 0:03.40  Name: words。LC Save Audio の書き起こし形式。"
+      },
+      "4": {
+        "tooltip": "cue sheet（JSON）：テイクごとの話者、言葉、開始と実測の秒数、必要な映像ショット（voice_at、shot_seconds、shot_frames）、それに合計。実際の発話に合わせてタイムラインを組むためのもの。"
+      },
+      "5": {
+        "tooltip": "テイクごと：話した秒数、フレーム、seed、直したもの、メモリから戻ったテイク。"
+      }
+    }
   }
 }

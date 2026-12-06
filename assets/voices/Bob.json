@@ -1,6 +1,13 @@
 {
- "preset": "M_British_30yo",
- "script": "Range",
- "seed": 8675309,
- "engine": "Maya1 (Apache-2.0), designed with LC Voice Design"
+ "voice": "Bob",
+ "speaker": "a 40-year-old man with an American accent, a plain, ordinary accountant",
+ "sex": "Male",
+ "age": 40,
+ "language": "English",
+ "accent": "American",
+ "texture": "natural",
+ "text": "So, if we look at the third quarter, expenses are up about two percent. Not great, not terrible. I did find the missing receipt, though. It was in the break room, under the stapler. Anyway. Coffee?",
+ "tone": "flat, polite and matter-of-fact, mild dry humor about the receipt, a hopeful little lift on 'coffee'",
+ "seed": 951,
+ "engine": "MiniMax H3, designed with LC H3 Voice Design"
 }

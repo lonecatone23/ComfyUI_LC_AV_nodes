@@ -1513,5 +1513,136 @@
         "tooltip": "인코딩된 이미지."
       }
     }
+  },
+  "LCH3VoiceDesign": {
+    "description": "MiniMax H3로 목소리를 디자인합니다: 성별, 나이, 언어, 억양, 음색, 대사의 톤. 그림은 버리고 소리가 목소리가 됩니다. 선택 voice clip으로 같은 사람이 다른 언어나 억양으로 말하게 합니다.",
+    "inputs": {
+      "voice_name": {
+        "tooltip": "화자 이름. LC Save Audio의 voice_name에 연결하면 목소리가 models/voices에 저장되어 LC Load Voice에서 쓸 수 있습니다."
+      },
+      "age": {
+        "tooltip": "나이는 음높이만이 아니라 목소리의 질감에서 드러납니다. 10~80세 모두 나이대로 테스트함."
+      },
+      "language": {
+        "tooltip": "대사를 이 언어로 쓰세요. 15개 언어 모두 원어민 억양으로 테스트함."
+      },
+      "accent": {
+        "tooltip": "native = 그 언어 본래의 억양. 다른 언어에 다른 억양을 고르면 그 억양을 가진 화자가 됩니다 (일본어를 하는 미국인)."
+      },
+      "texture": {
+        "tooltip": "목소리 자체의 소리."
+      },
+      "line": {
+        "tooltip": "말하는 내용. 고른 언어로 씁니다. 약 5초 분량이 124프레임 테이크에 맞고, 긴 대사는 프레임이 더 필요합니다."
+      },
+      "tone": {
+        "tooltip": "대사를 말하는 방식. 언어와 상관없이 항상 영어로. 감정은 여기에 씁니다: 'starts quiet and shaky, then shouts the last word'."
+      },
+      "details": {
+        "tooltip": "그 사람에 대한 그 밖의 내용: 'a tired night-shift nurse', 'a cheerful radio host'."
+      },
+      "voice_clip": {
+        "tooltip": "유지할 목소리 (LC Load Audio로 불러온 저장된 목소리). 같은 사람이 새 대사를 말합니다. 같은 클립을 MiniMax H3 Reference to Video의 ref_audio_0에도 연결하세요. 언어, 억양, 연기는 설정을 따르고 나이와 음높이는 클립 그대로입니다 (LC Voice Shaper로 바꿉니다)."
+      },
+      "script": {
+        "tooltip": "목소리를 만들기 위한 고정 대본: 감정이 바뀌는 13초 테이크라 저장한 목소리에 폭이 생깁니다. line과 tone을 대체합니다. 지금은 영어만. Custom은 line과 tone을 씁니다."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "H3 프롬프트."
+      },
+      "1": {
+        "tooltip": "LC Transcribe 확인용 두 글자 언어 코드."
+      },
+      "2": {
+        "tooltip": "화자 이름."
+      },
+      "3": {
+        "tooltip": "H3에게 요청한 사람을 쉬운 말로."
+      },
+      "4": {
+        "tooltip": "테이크 프레임 수 (24 fps): 고정 대본은 313 (13초), 직접 쓴 대사는 5~15초. 렌더 노드의 length에 연결하세요."
+      }
+    }
+  },
+  "LCH3Dialogue": {
+    "description": "대본으로 만드는 대화 장면: 한 줄에 MiniMax H3 테이크 하나, 화자마다 저장한 목소리로, 순서대로 이어 붙입니다. LC Vision 모델을 연결하면 짧은 톤 태그를 연기 지시로 바꿔 쓰고, 글을 읽기 좋게 다듬습니다.",
+    "inputs": {
+      "model": {
+        "tooltip": "MiniMax H3 모델 (FL2VA). 쓴다면 turbo LoRA와 sigma shift도. 테이크는 512 x 512로 렌더링하고 소리만 남깁니다."
+      },
+      "clip": {
+        "tooltip": "H3 텍스트 인코더 (Qwen3-VL)."
+      },
+      "video_vae": {
+        "tooltip": "H3 비디오 VAE."
+      },
+      "audio_vae": {
+        "tooltip": "H3 오디오 VAE."
+      },
+      "voices": {
+        "tooltip": "LC Load Voice 🎙️에서 온 캐스트 (화자마다 하나씩 연결). 대본의 화자 이름은 여기의 voice_name과 같아야 합니다."
+      },
+      "script": {
+        "tooltip": "한 줄에 하나: [Name|tone] words. [pause:1.5] (또는 [pause:400ms])를 따로 한 줄에 쓰거나 줄 안에 쓰면 그 자리에 무음이 들어갑니다. tone은 무엇을 하는지가 아니라 어떻게 들리는지: 'a quick laugh, then bright and flirty on Me'가 'cheeky, wiping the bar'보다 낫습니다. 한 테이크에 안 들어가는 긴 줄 (약 15초)은 문장 끝에서 나눕니다."
+      },
+      "seed": {
+        "tooltip": "n번째 줄은 seed + n - 1을 씁니다. 바뀐 줄은 다시 만들고 나머지는 메모리에서 돌아옵니다. seed를 바꾸면 모든 줄을 다시 만듭니다."
+      },
+      "steps": {
+        "tooltip": "turbo LoRA면 8."
+      },
+      "vision": {
+        "tooltip": "LC Vision Loader 🔭: fix_tones와 fix_text가 작동하게 합니다. 장면당 짧은 답 한 번. 연결하지 않으면 대본을 그대로 씁니다."
+      },
+      "fix_tones": {
+        "tooltip": "LC Vision 필요. 짧은 톤 태그를 목소리만의 연기 지시로 바꿔 씁니다 (목소리가 어떻게 움직이고 어느 단어에 실리는지). 테스트에서 확실히 더 생생했습니다. 몸동작은 빠집니다."
+      },
+      "fix_text": {
+        "tooltip": "LC Vision 필요. 각 줄의 언어로 맞춤법을 고치고, 숫자와 기호를 읽는 대로 쓰고, 지문과 이모지를 지웁니다. 번역이나 바꿔 쓰기는 절대 안 합니다. 군말과 섞인 언어는 그대로."
+      },
+      "room": {
+        "tooltip": "그들 주변에서 들리는 소리: 룸톤, 잔 내려놓는 소리, 창문의 비. 여기에 목소리나 말소리를 쓰지 마세요: H3가 말을 지어냅니다."
+      },
+      "gap": {
+        "tooltip": "줄 사이의 무음 (초). 대본의 [pause:1.5]가 그 자리를 대신합니다."
+      },
+      "lead": {
+        "tooltip": "cue sheet 전용: 샷에서 목소리가 시작되기 전 화면 초. 목소리를 거기에 고정하고 그 뒤에는 아무것도 두지 마세요: 나머지는 H3가 채웁니다."
+      },
+      "tail": {
+        "tooltip": "cue sheet 전용: 목소리가 끝난 뒤 화면 초. 샷은 3초 아래로 내려가지 않습니다."
+      },
+      "level": {
+        "tooltip": "모든 줄을 같은 음량 (level_lufs)으로 맞추고 피크 리미터를 겁니다. H3 테이크는 5~6 dB까지 차이 날 수 있습니다."
+      },
+      "level_lufs": {
+        "tooltip": "온라인 영상은 -16. 방송은 -23."
+      },
+      "room_fill": {
+        "tooltip": "테이크에서 모은 룸톤으로 간격과 쉼을 채워서, 줄 사이에 방이 완전한 무음으로 떨어지지 않습니다. 장면만: 클립은 그대로."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "장면: 모든 줄을 순서대로, 간격과 쉼 포함, 모노. 파일 하나."
+      },
+      "1": {
+        "tooltip": "각 테이크를 따로, 트림해서, 순서대로 (리스트: 다음 노드가 클립마다 실행됩니다. 예: LC Save Audio가 cue_001, cue_002 ... 저장)."
+      },
+      "2": {
+        "tooltip": "실제로 쓴 대본 (fix_tones / fix_text 후). script에 다시 붙여 넣으면 유지하거나 수정할 수 있습니다."
+      },
+      "3": {
+        "tooltip": "테이크마다 한 줄, 시간 포함: 0:01.20 - 0:03.40  Name: words. LC Save Audio의 대본 형식."
+      },
+      "4": {
+        "tooltip": "cue sheet (JSON): 테이크마다 화자, 대사, 시작과 실측 초, 필요한 화면 샷 (voice_at, shot_seconds, shot_frames), 그리고 전체 길이. 실제 말소리에 맞춰 타임라인을 짜기 위한 것."
+      },
+      "5": {
+        "tooltip": "테이크마다: 말한 초, 프레임, seed, 고친 것, 메모리에서 돌아온 테이크."
+      }
+    }
   }
 }

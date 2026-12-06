@@ -1,0 +1,13 @@
+{
+ "voice": "Jack",
+ "speaker": "a 20-year-old man with an Australian accent, with a warm voice, an energetic college student and explorer",
+ "sex": "Male",
+ "age": 20,
+ "language": "English",
+ "accent": "Australian",
+ "texture": "warm",
+ "text": "Mate, you would not believe the view from up here! Three days hiking, blisters on blisters, and it's all worth it. Honestly, uni can wait. Next stop, the reef. Who's coming with me?",
+ "tone": "bright, breathless and excited, laughing at the blisters, warm and inviting at the end",
+ "seed": 951,
+ "engine": "MiniMax H3, designed with LC H3 Voice Design"
+}

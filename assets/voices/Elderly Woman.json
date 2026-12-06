@@ -1,0 +1,13 @@
+{
+ "voice": "Elderly Woman",
+ "speaker": "an 80-year-old woman with a British accent, with a warm voice, a loving, caring grandmother",
+ "sex": "Female",
+ "age": 80,
+ "language": "English",
+ "accent": "British",
+ "texture": "warm",
+ "text": "Oh, come here, my darling, let me look at you. You've grown so tall! Sit down, sit down, the kettle's on and I've made your favorite biscuits. Now, tell me everything. I've missed you terribly.",
+ "tone": "warm, gentle and loving, a soft happy laugh at the start, a little tremble of emotion on 'missed you'",
+ "seed": 951,
+ "engine": "MiniMax H3, designed with LC H3 Voice Design"
+}

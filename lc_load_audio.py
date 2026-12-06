@@ -36,7 +36,7 @@ VOICES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "voi
 
 
 def _voice_path(name: str):
-    """'voices/LC Test Voice.flac' -> the file in the pack's assets/voices, or None."""
+    """'voices/Tara.flac' -> the file in the pack's assets/voices, or None."""
     name = (name or "").replace("\\", "/")
     if not name.startswith("voices/"):
         return None

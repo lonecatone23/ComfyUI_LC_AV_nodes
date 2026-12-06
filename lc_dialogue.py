@@ -61,7 +61,7 @@ def _voice_dirs():
     except Exception:
         pass
     dirs += [os.path.join(folder_paths.models_dir, "voices"), os.path.join(folder_paths.get_input_directory(), "voices")]
-    dirs.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "voices"))  # LC Test Voice, last
+    dirs.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "voices"))  # the pack voices, last
     return [d for d in dict.fromkeys(dirs) if os.path.isdir(d)]
 
 

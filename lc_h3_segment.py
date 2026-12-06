@@ -41,6 +41,7 @@ from comfy_extras.nodes_audio import vae_decode_audio
 from comfy_extras.nodes_minimax_h3 import _empty_av_latent, _encode_ref_audio, _resize
 
 from .lc_av_media import audio_parts
+from . import lc_h3_seam_audio as _seam_audio
 from .lc_h3_refs import REFS_TYPE, frame_look, strip_clothes, subset as _refs_subset
 from .lc_save_video import BT709_TAGS, _ffmpeg_bin, _write_wav, bt709_vf, comfy_tags, metadata_args
 
@@ -1245,6 +1246,15 @@ def _shot_refs(refs: dict, shot: dict, style: str, genders: dict | None = None, 
         # LC H3 Story: each person wears one outfit per shot, the one the story is up to (none = their look)
         worn = set(shot.get("outfits") or [])
         sub["pictures"] = [{**q, "n": k + 1} for k, q in enumerate(q for q in sub["pictures"] if q["role"] != "outfit" or q["id"] in worn)]
+    if any(q.get("refmod") for q in sub["pictures"]):
+        # 🎴 RefMods: a tight shot gets only the face and near-front angles (full-body angles pull a close-up wide), and
+        # a person wearing an outfit card here keeps only those too (the RefMod's own clothes would leak into it)
+        from .lc_h3_refmod import close_angle
+        tight = shot.get("room") is False or bool(shot.get("tight")) or (solo in cast and _is_close_up(action))
+        dressed = {q["name"] for q in sub["pictures"] if q["role"] == "outfit"}
+        sub["pictures"] = [{**q, "n": k + 1} for k, q in enumerate(
+            q for q in sub["pictures"]
+            if not q.get("refmod") or close_angle(q["refmod"].get("angle", "")) or not (tight or q["name"] in dressed))]
     # a recorded line is locked into the sound at its second, not sent as <Audio n> as well (H3 plays a fully_copy
     # reference from 0 s, so the line came out twice)
     from .lc_h3_refs import sentences as _ref_sentences
@@ -1790,6 +1800,17 @@ class LCH3Segment:
 
         images, keyframes, ref_items, refs_out = [], [], [], []
         for p in (shot_refs or {}).get("pictures", []):  # pictures come first in H3's reference order
+            if p.get("refmod"):
+                # 🎴 a RefMod member: H3 gets the stored latent as it is; the text encoder sees its decoded picture
+                from .lc_h3_refmod import member_latent, preview_image
+                rm = p["refmod"]
+                z = member_latent(rm["file"], rm["member"])["latent"]
+                if p.get("image") is None:
+                    p["image"] = preview_image(rm["file"], rm["member"], vae)
+                ref_items.append({"type": "image", "data": p["image"][:1]})
+                refs_out.append({"kind": "image", "latent_h": z.shape[3], "latent_w": z.shape[4], "latent": z,
+                                 "lc_time_gap": memory_gap * TIME_PER_SECOND})
+                continue
             pic = p["image"][:1]
             rw, rh = _ref_size(pic.shape[1], pic.shape[2], width, height)
             pic_r = _resize(pic, rw, rh, "disabled")
@@ -1815,6 +1836,12 @@ class LCH3Segment:
                          "lc_time_gap": memory_gap * TIME_PER_SECOND})
         for a in (shot_refs or {}).get("audios", []):  # your voices and lines: standalone audio, after pictures and videos
             ref_items.append({"type": "audio"})
+            if a.get("refmod"):  # 🎴 a RefMod's voice: stored audio latent [1,32,2,T]
+                from .lc_h3_refmod import member_latent
+                a_lat = member_latent(a["refmod"]["file"], a["refmod"]["member"])["latent"]
+                refs_out.append({"kind": "audio", "ref_audio_t": a_lat.shape[-1], "audio_latent": a_lat,
+                                 "lc_time_gap": memory_gap * TIME_PER_SECOND})
+                continue
             a_lat, a_t = _encode_ref_audio(audio_vae, a["audio"])
             refs_out.append({"kind": "audio", "ref_audio_t": a_t, "audio_latent": a_lat, "lc_time_gap": memory_gap * TIME_PER_SECOND})
         locked = []
@@ -1909,7 +1936,7 @@ class LCH3Segment:
         segment["_plan"], segment["_refs"] = plan, refs  # for Segment Save's join and the Proof Sheet, not saved
         segment["_face_pics"] = {}  # every person's face pictures, for Segment Save's face check
         for pic in (refs or {}).get("pictures", []):
-            if pic.get("role") in ("face", "full body") and pic.get("name"):
+            if pic.get("role") in ("face", "full body") and pic.get("name") and pic.get("image") is not None:
                 segment["_face_pics"].setdefault(pic["name"], []).append(pic["image"])
         info = (f"Segment {i} of {len(shots)} | {segment['mode']} | {frame_count} frames | seed {seed}"
                 + (f" | starts from the end of segment {i - 1}" if cont else "") + (" | memory clip" if mem_clip is not None else " | memory on" if mem is not None else "")
@@ -2360,6 +2387,7 @@ class LCH3Assemble:
             return a
 
         try:
+            sound_ovl, full_audio = {}, None  # audio seam check: the CONTINUE blend's overlap score, the joined sound
             held_v, held_a, held_pre = None, None, 0  # the previous segment's last frames / audio, held back for blending
             for k, seg in enumerate(segs):
                 comfy.model_management.throw_exception_if_processing_interrupted()
@@ -2389,6 +2417,10 @@ class LCH3Assemble:
                         ln = min(new_a.shape[1], held_a.shape[1])
                         ta = np.linspace(0, 1, ln, dtype=np.float32)
                         audio_out.append(held_a[:, :ln] * np.cos(ta * np.pi / 2) + new_a[:, :ln] * np.sin(ta * np.pi / 2))
+                        try:
+                            sound_ovl[i] = _seam_audio.overlap_metrics(held_a[:, :ln], new_a[:, :ln], sr)
+                        except Exception:
+                            pass
                     start = ovl
                     joins.append((i, "CONTINUE", state["written"]))
                 else:
@@ -2410,7 +2442,8 @@ class LCH3Assemble:
             enc.stdin.close()
             enc.wait()
             wav = os.path.join(tmp, "a.wav")
-            _write_wav(wav, np.concatenate(audio_out, axis=1), sr)
+            full_audio = np.concatenate(audio_out, axis=1)
+            _write_wav(wav, full_audio, sr)
             # the prompt + workflow go on the joined movie as tags: CivitAI reads those from an uploaded video
             meta_in, meta_map = metadata_args(comfy_tags(prompt, extra_pnginfo), tmp, 2)
             subprocess.run([ff, "-y", "-v", "error", "-i", video, "-i", wav] + meta_in + ["-map", "0:v", "-map", "1:a"] + meta_map +
@@ -2433,11 +2466,22 @@ class LCH3Assemble:
                 continue
             ratio = max(win) / max(1e-3, float(np.median(around)))
             flag = mode == "CONTINUE" and ratio > 1.6
-            report.append({"segment": i, "mode": mode, "time_s": round(pos / FPS, 2), "jump": round(ratio, 2), "flag": flag})
+            row = {"segment": i, "mode": mode, "time_s": round(pos / FPS, 2), "jump": round(ratio, 2), "flag": flag}
             if mode == "CONTINUE":
                 lines.append(f"{pos / FPS:6.2f} s  segment {i - 1} -> {i}: {ratio:.2f}x normal motion" + ("  ⚠️ check this join" if flag else ""))
             else:
                 lines.append(f"{pos / FPS:6.2f} s  segment {i - 1} -> {i}: cut")
+            # the sound at the join: level / room-tone steps, how alike it sounds, silent holes (a cut is meant to change)
+            try:
+                if full_audio is not None and mode == "CONTINUE":
+                    am = _seam_audio.join_metrics(full_audio, sr, pos / FPS)
+                    if sound_ovl.get(i):
+                        am["overlap"] = sound_ovl[i]
+                    row["audio"] = am
+                    lines.append("          sound: " + _seam_audio.describe(am))
+            except Exception as e:
+                print(f"[LC H3] audio seam check skipped: {e}")
+            report.append(row)
         stale = []
         for s_ in segs:
             prev_tail = _seg_path(folder, s_["index"] - 1, "_tail.mp4")
@@ -2472,7 +2516,7 @@ class LCH3Assemble:
             face_lines.append(f"segment {s['index']} ({s['mode'].lower()}{', ' + fc['who'] if fc.get('who') else ''}): {m:.2f} "
                               + ("same person" if m >= FACE_SAME else "close" if m >= FACE_CLOSE else "⚠️ looks like someone else, redo with another seed"))
         _save_json(os.path.join(work_dir(folder), "seams.json"), {"joins": report, "drift": drift, "faces": faces}, indent=1)
-        seam_text = ("Join smoothness (1.00x = as smooth as the rest of the video, over 1.60x is flagged):\n" + "\n".join(lines)) if lines else "No joins yet."
+        seam_text = ("Join smoothness (1.00x = as smooth as the rest of the video, over 1.60x is flagged; sound steps over 12 dB and silent holes over 0.6 s too):\n" + "\n".join(lines)) if lines else "No joins yet."
         if stale:
             seam_text += NL + NL + "⚠️ " + ", ".join(f"segment {k}" for k in stale) + (
                 " continued from an older version of the segment before it (that one was redone). Redo "

@@ -1,0 +1,13 @@
+{
+ "voice": "Mei",
+ "speaker": "a 25-year-old woman who speaks English with a noticeable Chinese accent, with a warm voice, a music lover with a soft, seductive voice",
+ "sex": "Female",
+ "age": 25,
+ "language": "English",
+ "accent": "Chinese",
+ "texture": "warm",
+ "text": "You hear that? That's my favorite song. I used to play it on repeat when I couldn't sleep. Come closer, you have to listen to the bridge. It sounds like the city at night, like someone whispering your name.",
+ "tone": "warm, slow and intimate, a playful smile, dropping to a soft, seductive near-whisper at the end",
+ "seed": 952,
+ "engine": "MiniMax H3, designed with LC H3 Voice Design"
+}

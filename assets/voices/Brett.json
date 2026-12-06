@@ -1,0 +1,13 @@
+{
+ "voice": "Brett",
+ "speaker": "a 40-year-old man with a Midwestern accent, with a husky voice, a smooth, flirtatious businessman and playboy with a deep, husky voice",
+ "sex": "Male",
+ "age": 40,
+ "language": "English",
+ "accent": "Midwestern",
+ "texture": "husky",
+ "text": "Well, hello there. I don't think we've met, and trust me, I'd remember. I'm Brett. I close deals for a living, but tonight I'm off the clock. So, can I buy you a drink, or are you going to make me work for it?",
+ "tone": "deep, slow and confident, a charming, flirtatious smile in every word, a playful challenge at the end",
+ "seed": 951,
+ "engine": "MiniMax H3, designed with LC H3 Voice Design"
+}

@@ -1,0 +1,13 @@
+{
+ "voice": "Tara",
+ "speaker": "a 30-year-old woman with a New York accent, a playful hippie bartender",
+ "sex": "Female",
+ "age": 30,
+ "language": "English",
+ "accent": "New York",
+ "texture": "natural",
+ "text": "Okay, sweetie, what are we drinking tonight? No, no, don't tell me, let me guess. You look like a lavender lemonade with a little secret in it. Trust me, the universe told me. Peace, love, and tips, honey!",
+ "tone": "playful, teasing and laid-back, a big laugh in the voice, a dreamy hippie lilt, cheeky on the last line",
+ "seed": 951,
+ "engine": "MiniMax H3, designed with LC H3 Voice Design"
+}

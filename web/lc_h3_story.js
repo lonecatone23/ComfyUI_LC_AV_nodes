@@ -526,6 +526,36 @@ const cropCSS = (c) => {
   const pos = (o, s) => (s >= 1 ? 0 : (o / (1 - s)) * 100);
   return `background-size:${100 / w}% ${100 / h}%;background-position:${pos(x, w)}% ${pos(y, h)}%;`;
 };
+// ------------------------------------------------------------------ 🎴 RefMods (models/refmods) for the cast cards
+let RM_LIST = null;
+let RM_ASK = null;
+const refmodList = (node) => {
+  if (RM_LIST) return RM_LIST;
+  if (!RM_ASK) {
+    RM_ASK = api.fetchApi(`/lc_h3/story/refmods?t=${Date.now()}`).then((r) => r.json())
+      .then((j) => { RM_LIST = j.refmods || []; render(node); })
+      .catch(() => { RM_LIST = []; });
+  }
+  return [];
+};
+const refmodInfo = (node, file) => refmodList(node).find((r) => r.file === file);
+const rmName = (file) => String(file || "").split("/").pop().replace(/\.safetensors$/i, "");
+const refmodHTML = (node, c, i) => {
+  const list = refmodList(node);
+  const cur = c.refmod || "";
+  const info = refmodInfo(node, cur);
+  const names = list.map((r) => r.file);
+  if (cur && !names.includes(cur)) names.unshift(cur);
+  const thumb = info?.thumb ? api.apiURL(`/view?${new URLSearchParams({ filename: info.thumb.split("/").pop(), subfolder: info.thumb.split("/").slice(0, -1).join("/"), type: "input" })}`) : "";
+  const tip = cur
+    ? `🎴 ${rmName(cur)}: ${info ? `${info.pictures} angles (${info.angles.join(", ")})${info.voice ? " + a voice" : ""}` : "not found in models/refmods"}. H3 uses these angles for this person instead of the headshot and outfit pictures; close-ups get only the face angles. The look words still go in. The headshot stays for storyboard pictures.`
+    : "🎴 RefMod: pick one from models/refmods (made with LC H3 RefMod Maker). It holds this person in every shot. Empty = the headshot and outfit pictures, as before.";
+  return `<div class="lcst-rm" title="${esc(tip)}" style="width:84px;margin-top:4px">
+      ${thumb ? `<div style="width:84px;height:84px;border-radius:6px;background:#222 url('${thumb}') center/cover;outline:2px solid #c9a227"></div>` : cur ? `<div style="width:84px;height:40px;border-radius:6px;background:#2a2a33;color:#c9a227;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center">🎴 ${esc(rmName(cur).slice(0, 12))}</div>` : ""}
+      <select data-rm="${i}" style="width:84px;font-size:11px">${["", ...names].map((f) => `<option value="${esc(f)}"${f === cur ? " selected" : ""}>${f ? "🎴 " + esc(rmName(f)) : "🎴 RefMod…"}</option>`).join("")}</select>
+    </div>`;
+};
+
 const slotHTML = (pic, attrs, label, crop = false) =>
   `<div class="lcst-slot" ${attrs} style="${pic?.filename ? `background-image:url('${viewURL(pic)}&preview=webp;70');${cropCSS(pic.crop)}` : ""}" title="${esc(pic?.filename ? `${pic.filename}\nClick to change, or drop a picture here` : "Click to pick a picture, or drop one here")}">${pic?.filename ? `<button class="x" data-clr>×</button>${crop ? `<button class="x cr" data-crop title="Crop: what of this picture the card uses (a head-and-shoulders face out of a full-length photo, just the coat of an outfit)">✂</button>` : ""}` : esc(label)}</div>`;
 
@@ -1967,13 +1997,14 @@ function render(node) {
         <div class="lcst-col" style="flex:0 0 84px">
           ${slotHTML(c.picture, `data-pic="c|${i}" title="Headshot: the face and hair. H3 takes who they are from it."`, "🙂 headshot", true)}
           ${slotHTML(c.outfit_picture, `data-pic="w|${i}" title="Outfit 1: the whole outfit, head to toe (✂ to crop). H3 takes the clothes from this picture, so the look words stay on the face."`, "👗 outfit", true)}
+          ${refmodHTML(node, c, i)}
         </div>
         <div class="lcst-col">
           <div class="lcst-row">
             <input data-c="${i}" data-f="name" value="${esc(c.name)}" placeholder="Name" style="width:110px">
             <select data-c="${i}" data-f="who" title="Tells people apart in the prompt">${opts(WHO, c.who || "woman")}</select>
             <span style="flex:1"></span>
-            <button class="lcst-b" data-voice="${i}" title="${esc(c.voice?.filename ? `Voice: ${c.voice.filename}. Click to change.` : "Add a voice clip (2-15 s): H3 copies the timbre, not the words")}">${c.voice?.filename ? "🎤 " + esc(c.voice.filename.slice(0, 14)) : "🎤 voice"}</button>
+            <button class="lcst-b" data-voice="${i}" title="${esc(c.voice?.filename ? `Voice: ${c.voice.filename}. Click to change.${c.refmod ? " Your own clip wins over the RefMod's voice." : ""}` : refmodInfo(node, c.refmod)?.voice ? "Voice: from the 🎴 RefMod. Click to use your own clip instead." : "Add a voice clip (2-15 s): H3 copies the timbre, not the words")}">${c.voice?.filename ? "🎤 " + esc(c.voice.filename.slice(0, 14)) : refmodInfo(node, c.refmod)?.voice ? "🎤 from 🎴" : "🎤 voice"}</button>
             ${c.voice?.filename ? `<button class="lcst-b" data-novoice="${i}" title="Remove the voice">×</button>` : ""}
             <button class="lcst-b" data-copy="${i}" title="Copy name + look, to paste into any image workflow">📋</button>
             <button class="lcst-b" data-del="cast|${i}" title="Remove this person">${TRASH}</button>
@@ -2357,6 +2388,10 @@ function render(node) {
   q("[data-rec]").forEach((b) => (b.onclick = () => openLinePicker(node, d, Number(b.dataset.rec), save)));
   q("[data-norec]").forEach((b) => (b.onclick = () => {
     d.shots[Number(b.dataset.norec)].line_audio = null;
+    save(true);
+  }));
+  q("[data-rm]").forEach((sel) => (sel.onchange = () => {
+    d.cast[Number(sel.dataset.rm)].refmod = sel.value || null;
     save(true);
   }));
   q("[data-novoice]").forEach((b) => (b.onclick = () => {

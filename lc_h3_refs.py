@@ -365,9 +365,15 @@ def sheet(refs, height=260):
             d.text(((640 - d.textlength(txt, font=f)) // 2, y), txt, fill=col, font=f)
         return torch.from_numpy(np.asarray(card, dtype=np.float32) / 255.0)[None]
     for kind, p in items:
-        if kind == "Picture":
+        if kind == "Picture" and p.get("image") is None:  # a RefMod member not decoded yet: a plain card
+            im = Image.new("RGB", (int(height * 0.8), height), (40, 40, 48))
+            ImageDraw.Draw(im).text((10, height // 2 - 10), "RefMod", fill=(200, 200, 200), font=f_small)
+        elif kind == "Picture":
             im = Image.fromarray((p["image"][0].clamp(0, 1).cpu().numpy() * 255).astype(np.uint8))
             im.thumbnail((int(height * 1.6), height))
+        elif p.get("audio") is None:
+            im = Image.new("RGB", (200, height), (40, 40, 48))
+            ImageDraw.Draw(im).text((10, height // 2 - 10), "RefMod voice", fill=(200, 200, 200), font=f_small)
         else:
             im = _wave_tile(p["audio"], h=height)
         tile = Image.new("RGB", (max(im.width, 210), im.height + 48), (24, 24, 24))
@@ -411,6 +417,22 @@ def build(references, max_edge=2048):
             continue
         if not role:  # a card brought in with nothing filled in: none until you pick one
             warn.append(f"{label}: pick a role (and a name). It isn't sent until it has one.")
+            continue
+        rm = it.get("refmod") if isinstance(it.get("refmod"), dict) else None
+        if rm:
+            # LC H3 Story: one member of a RefMod on a cast card. Its latent goes to H3 as stored; the picture is the
+            # cached decode (Segment decodes it with the H3 VAE the first time)
+            from .lc_h3_refmod import preview_image, refmod_path
+            name = str(it.get("name", "")).strip()
+            if not refmod_path(rm.get("file")):
+                warn.append(f"{_cap(name) or label}: RefMod {rm.get('file')} isn't in models/refmods.")
+                continue
+            base = {"id": str(it.get("id") or k), "role": role, "name": name, "note": str(it.get("note", "")),
+                    "file": "", "refmod": dict(rm)}
+            if kind == "image":
+                pictures.append({**base, "n": len(pictures) + 1, "image": preview_image(rm.get("file"), rm.get("member", 0))})
+            else:
+                audios.append({**base, "n": len(audios) + 1, "audio": None, "text": "", "seconds": 0.0})
             continue
         if not _path(file):
             warn.append(f"{label}: the file is missing. Add it again.")

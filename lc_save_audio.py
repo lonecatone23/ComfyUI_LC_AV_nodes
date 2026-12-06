@@ -160,7 +160,10 @@ class LCSaveAudio:
             vdir = os.path.join(folder_paths.models_dir, "voices")
             os.makedirs(vdir, exist_ok=True)
             vpath = os.path.join(vdir, vname + ".wav")
-            write_wav(vpath, wave, sr)  # a plain WAV, the way LC Dialogue and the voice nodes read speakers
+            vw = np.asarray(wave)
+            if vw.ndim == 2 and vw.shape[0] > 1:  # a saved voice is one source: mono
+                vw = vw.mean(axis=0, keepdims=True)
+            write_wav(vpath, vw, sr)  # a plain WAV, the way LC Dialogue and the voice nodes read speakers
             saved = (saved + " | " if saved else "") + vpath
         return {"ui": {"audio": [{"filename": file, "subfolder": sub, "type": kind}]},
                 "result": (audio, saved)}

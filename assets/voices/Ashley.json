@@ -1,0 +1,13 @@
+{
+ "voice": "Ashley",
+ "speaker": "a 20-year-old woman with an American accent, with a bright voice, a bubbly, upbeat college cheerleader, 21 years old",
+ "sex": "Female",
+ "age": 20,
+ "language": "English",
+ "accent": "American",
+ "texture": "bright",
+ "text": "Oh my gosh, did you see that last play? We totally won! I literally screamed so loud I lost my voice. Okay, party at my place tonight, everyone's coming, no excuses! Go Tigers! Woo!",
+ "tone": "bubbly, bouncy and super excited, giggling between words, fast and breathless, a loud happy cheer at the end",
+ "seed": 952,
+ "engine": "MiniMax H3, designed with LC H3 Voice Design"
+}

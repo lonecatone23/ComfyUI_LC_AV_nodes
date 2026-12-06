@@ -1,0 +1,13 @@
+{
+ "voice": "Narrator (Male)",
+ "speaker": "a 50-year-old man with a Midwestern accent, with a husky voice, a documentary narrator with a deep, husky voice",
+ "sex": "Male",
+ "age": 50,
+ "language": "English",
+ "accent": "Midwestern",
+ "texture": "husky",
+ "text": "Every town has a story it doesn't tell. Ours began on a cold morning in nineteen fifty-two, when the river froze solid and the church bell rang all by itself. Nobody ever found out why. But everyone remembers where they were.",
+ "tone": "slow, deep and measured documentary narration, warm gravel in the voice, a hint of mystery building, then a quiet, knowing finish",
+ "seed": 951,
+ "engine": "MiniMax H3, designed with LC H3 Voice Design"
+}

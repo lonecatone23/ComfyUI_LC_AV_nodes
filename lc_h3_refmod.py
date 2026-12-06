@@ -81,6 +81,104 @@ def read_refmod(path, use="everything"):
     return out
 
 
+# ------------------------------------------------------------------ RefMods on LC H3 Story cast cards
+ANGLES = ("three_quarter", "headshot", "full_body", "front", "side", "back", "face")
+PREVIEW_SUB = "lc_h3_refs/_refmods"  # decoded member pictures, in input/ (thumbnails + what the text encoder sees)
+
+
+def refmod_path(name) -> str:
+    """A RefMod picked on a card ("bench/outfit/tee.safetensors") as its full path in models/refmods, or ""."""
+    name = str(name or "").replace("\\", "/").strip()
+    if not name:
+        return ""
+    try:
+        p = folder_paths.get_full_path(FOLDER, name.replace("/", os.sep)) or folder_paths.get_full_path(FOLDER, name)
+    except Exception:
+        p = None
+    return p or ""
+
+
+def angle_of(member_name: str) -> str:
+    """The view a member shows, from its Maker name ("tee_three_quarter" -> three_quarter, "head_head_side" -> head_side)."""
+    n = str(member_name or "").lower()
+    for a in ANGLES:
+        if n == a or n.endswith("_" + a):
+            head = re.search(r"(^|_)head_" + re.escape(a) + r"$", n) is not None
+            return ("head_" + a) if head and a in ("front", "three_quarter", "side", "back") else a
+    return ""
+
+
+def close_angle(angle: str) -> bool:
+    """Members a close-up gets: the face and the near-front views (full-body angles pulled close-ups wide)."""
+    return angle in ("face", "headshot", "three_quarter") or angle.startswith("head_")
+
+
+def members(name) -> list:
+    """[{i, name, kind, angle}] of a RefMod, from its header only (no tensors read)."""
+    from safetensors import safe_open
+
+    p = refmod_path(name)
+    if not p:
+        return []
+    try:
+        with safe_open(p, framework="pt", device="cpu") as f:
+            header = f.metadata() or {}
+        meta = json.loads(header.get("refmod_meta") or header.get("audio_refmod_meta") or "{}")
+    except Exception:
+        return []
+    ms = meta.get("members") if meta.get("kind") == "bundle" else ([meta] if meta else [])
+    return [{"i": i, "name": str(m.get("name") or f"member_{i}"), "kind": m.get("kind"), "angle": angle_of(str(m.get("name") or ""))}
+            for i, m in enumerate(ms or []) if m.get("kind") in LABEL]
+
+
+_LAT_CACHE: dict = {}
+
+
+def member_latent(name, i: int):
+    """The stored member i ({name, kind, latent}), cached per file + mtime."""
+    p = refmod_path(name)
+    if not p:
+        raise ValueError(f"[LC H3] RefMod {name} isn't in models/refmods.")
+    key = (p, os.path.getmtime(p))
+    if key not in _LAT_CACHE:
+        if len(_LAT_CACHE) > 8:
+            _LAT_CACHE.clear()
+        _LAT_CACHE[key] = read_refmod(p)
+    return _LAT_CACHE[key][int(i)]
+
+
+def preview_rel(name, i: int) -> str:
+    """input-relative path of member i's decoded picture (the cache key follows the file's mtime)."""
+    p = refmod_path(name)
+    stem = re.sub(r"[^\w.-]+", "_", os.path.splitext(str(name).replace("\\", "/"))[0])
+    mt = int(os.path.getmtime(p)) if p else 0
+    return f"{PREVIEW_SUB}/{stem}_{mt}/{int(i)}.png"
+
+
+def preview_image(name, i: int, vae=None):
+    """Member i as pixels [1,H,W,3]: the cached decode, else decoded now with vae (H3 video VAE) and cached; None
+    when it isn't cached and no vae was given."""
+    import numpy as np
+    from PIL import Image
+
+    full = os.path.join(folder_paths.get_input_directory(), preview_rel(name, i))
+    if os.path.exists(full):
+        with Image.open(full) as im:
+            return torch.from_numpy(np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0)[None]
+    if vae is None:
+        return None
+    m = member_latent(name, i)
+    if m["kind"] != "image":
+        return None
+    img = vae.decode(m["latent"])
+    if img.ndim == 5:
+        img = img.reshape(-1, *img.shape[-3:])
+    img = img[:1, ..., :3].float().clamp(0, 1).cpu()
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    Image.fromarray((img[0].numpy() * 255).round().astype(np.uint8)).save(full)
+    return img
+
+
 def _soften(z, kind, strength):
     """Weaker reference = mixed toward a blurred copy of itself (stays a real latent; zeros read as grey)."""
     if strength >= 1.0:

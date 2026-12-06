@@ -1513,5 +1513,136 @@
         "tooltip": "编码时的图片。"
       }
     }
+  },
+  "LCH3VoiceDesign": {
+    "description": "用 MiniMax H3 设计嗓音：性别、年龄、语言、口音、音色以及台词的语气。画面丢掉，声音就是嗓音。可选的 voice clip 让同一个人用另一种语言或口音说话。",
+    "inputs": {
+      "voice_name": {
+        "tooltip": "说话人的名字。接到 LC Save Audio 的 voice_name，把嗓音保存到 models/voices，供 LC Load Voice 使用。"
+      },
+      "age": {
+        "tooltip": "年龄体现在嗓音的质感里，而不只是音高。10 到 80 岁都测试过，年龄都对。"
+      },
+      "language": {
+        "tooltip": "台词用这种语言写。15 种语言都测试过，口音地道。"
+      },
+      "accent": {
+        "tooltip": "native = 该语言本地的口音。在另一种语言上选别的口音，就得到带那种口音的说话人（说日语的美国人）。"
+      },
+      "texture": {
+        "tooltip": "嗓音本身的声音。"
+      },
+      "line": {
+        "tooltip": "说的内容，用所选语言写。约 5 秒的话适合 124 帧的片段；长句需要更多帧。"
+      },
+      "tone": {
+        "tooltip": "台词怎么说。无论什么语言，都用英文写。情绪就写在这里：'starts quiet and shaky, then shouts the last word'。"
+      },
+      "details": {
+        "tooltip": "关于这个人的其他信息：'a tired night-shift nurse'、'a cheerful radio host'。"
+      },
+      "voice_clip": {
+        "tooltip": "要保留的嗓音（LC Load Audio 加载的已保存嗓音）。同一个人说新的台词。把同一段音频接到 MiniMax H3 Reference to Video 的 ref_audio_0。语言、口音和表演跟随设置；年龄和音高跟着片段走（用 LC Voice Shaper 调整）。"
+      },
+      "script": {
+        "tooltip": "用来制作嗓音的预设剧本：13 秒、情绪层层变化的片段，让保存的嗓音有表现范围。会替换 line 和 tone。目前仅英文。Custom 使用 line 和 tone。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "H3 提示词。"
+      },
+      "1": {
+        "tooltip": "两个字母的语言代码，供 LC Transcribe 校验。"
+      },
+      "2": {
+        "tooltip": "说话人的名字。"
+      },
+      "3": {
+        "tooltip": "向 H3 要求的是谁，用平常话描述。"
+      },
+      "4": {
+        "tooltip": "片段的帧数（24 fps）：预设剧本 313（13 秒），自定义台词 5 到 15 秒。接到渲染节点的 length。"
+      }
+    }
+  },
+  "LCH3Dialogue": {
+    "description": "由剧本生成的对话场景：每句一个 MiniMax H3 镜头，用每个说话人保存的嗓音，按顺序拼接。接上 LC Vision 模型，可把简短的语气标签写成完整的表演描述，并把文字整理成适合朗读的样子。",
+    "inputs": {
+      "model": {
+        "tooltip": "MiniMax H3 模型（FL2VA），如果用的话带上 turbo LoRA 和 sigma shift。片段以 512 x 512 渲染：只保留声音。"
+      },
+      "clip": {
+        "tooltip": "H3 文本编码器（Qwen3-VL）。"
+      },
+      "video_vae": {
+        "tooltip": "H3 视频 VAE。"
+      },
+      "audio_vae": {
+        "tooltip": "H3 音频 VAE。"
+      },
+      "voices": {
+        "tooltip": "来自 LC Load Voice 🎙️ 的演员阵容（每个说话人串一个）。剧本中说话人的名字必须和这里的 voice_name 一致。"
+      },
+      "script": {
+        "tooltip": "每行一句：[Name|tone] words。单独一行或句中写 [pause:1.5]（或 [pause:400ms]）在那里加入静音。tone 是听起来怎样，而不是在做什么：'a quick laugh, then bright and flirty on Me' 胜过 'cheeky, wiping the bar'。一个片段放不下的长句（约 15 秒）会在句末拆开。"
+      },
+      "seed": {
+        "tooltip": "第 n 句用 seed + n - 1。改过的句子重新生成，其他从缓存取回。换种子会重做每一句。"
+      },
+      "steps": {
+        "tooltip": "用 turbo LoRA 时为 8。"
+      },
+      "vision": {
+        "tooltip": "LC Vision Loader 🔭：让 fix_tones 和 fix_text 生效。每个场景一次简短回答。不接：剧本按原样使用。"
+      },
+      "fix_tones": {
+        "tooltip": "需要 LC Vision。把每个简短的语气标签写成只关于嗓音的表演描述（嗓音怎么起伏、落在哪些词上）。测试中明显更生动。肢体动作会被去掉。"
+      },
+      "fix_text": {
+        "tooltip": "需要 LC Vision。按每句自己的语言修正拼写，把数字和符号写成读出来的样子，去掉舞台说明和表情符号。从不翻译或改写；口头语和混合语言保持原样。"
+      },
+      "room": {
+        "tooltip": "他们周围能听到的声音：房间底噪、放下杯子的声音、雨打窗户。这里不要写人声或说话：会让 H3 编造台词。"
+      },
+      "gap": {
+        "tooltip": "句与句之间的静音，秒。剧本里的 [pause:1.5] 会在那里代替它。"
+      },
+      "lead": {
+        "tooltip": "仅用于 cue sheet：镜头中嗓音开始前的画面秒数。把嗓音锁在那里，之后什么都不放：H3 会补完镜头的其余部分。"
+      },
+      "tail": {
+        "tooltip": "仅用于 cue sheet：嗓音结束后的画面秒数。镜头不会短于 3 秒。"
+      },
+      "level": {
+        "tooltip": "把每句调到同样的响度（level_lufs），带峰值限制器。H3 片段之间可能相差 5 到 6 dB。"
+      },
+      "level_lufs": {
+        "tooltip": "网络视频用 -16。广播用 -23。"
+      },
+      "room_fill": {
+        "tooltip": "用从片段里取出的房间底噪填充间隙和停顿，句与句之间不会掉进死寂。只作用于场景：各个片段保持原样。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "场景：每句按顺序，带间隙和停顿，单声道。一个文件。"
+      },
+      "1": {
+        "tooltip": "每个片段单独输出，已修剪，按顺序（列表：下一个节点每个片段运行一次，例如 LC Save Audio 保存 cue_001、cue_002 ...）。"
+      },
+      "2": {
+        "tooltip": "实际使用的剧本（经过 fix_tones / fix_text）。粘贴回 script 即可保留或编辑。"
+      },
+      "3": {
+        "tooltip": "每个片段一行，带时间：0:01.20 - 0:03.40  Name: words。LC Save Audio 的文字稿格式。"
+      },
+      "4": {
+        "tooltip": "cue sheet（JSON）：每个片段的说话人、台词、开始时间和实测秒数，以及它需要的画面镜头（voice_at、shot_seconds、shot_frames），外加总时长。用来围绕真实语音搭建时间线。"
+      },
+      "5": {
+        "tooltip": "每个片段：说话秒数、帧数、种子、修正了什么、哪些片段来自缓存。"
+      }
+    }
   }
 }

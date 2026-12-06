@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.0 · **50 nodes**
+* **Version:** 0.7.3 · **55 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -140,10 +140,12 @@ What LC Save Audio made shows in the list too, marked `[output]`. So do the pack
 
 Make a voice, give it feelings, and have a cast read a script. Everything is built in: no other packs.
 
+Example workflows: `LC Voice Studio V1.2` (IndexTTS-2) and `LC Voice Studio V2.0 (Minimax)` (MiniMax H3), both with a guided tour.
+
 ### 🛑🚫✋ Read first
 
 - The models download on first use: IndexTTS-2 for LC Dialogue (about 8 GB), Maya1 for LC Voice Design, Whisper for **check** and LC Transcribe.
-- Voices live in `models/voices`. **LC Test Voice** comes with the pack. Saved emotions are small files of their own, no audio:
+- Voices live in `models/voices`. 9 voices come with the pack: Ashley, Bob, Brett, Elderly Woman, Jack, Mei, Narrator (Female), Narrator (Male) and Tara. Saved emotions are small files of their own, no audio:
 
 ```
 ComfyUI/
@@ -177,12 +179,25 @@ ComfyUI/
 - ⚠️ Feed it about 30 seconds of a lively voice. A short flat clip gives very little difference.
 
 **LC Load Voice 🎙️**
-- One speaker per node; **voice_name** is the name the script uses. Chain several for the whole cast on one wire.
+- One speaker per node; **voice_name** is the name the script uses. Chain several for the whole cast on one wire. Works for LC Dialogue and LC H3 Dialogue.
 
 **LC Dialogue 🗣️**
 - IndexTTS-2 speaks the script: a voice and an emotion mix per line.
 - **takes**: **one per line** (default) speaks each line in one take with its first emotion. The feeling comes through clearer and H3 Audio Sync gets no seams to jump on. **split at tags** lets an emotion tag change the feeling mid-line, one take per piece.
 - Edit one line and only that line renders again. 💡 Keep the seed on **fixed** or every line renders again.
+
+**LC H3 Voice Design 🎙️ (BETA)**
+- Designs a voice with MiniMax H3 from **sex, age** (10 to 80), **language** (15), **accent** and **texture**. The picture is thrown away; the sound is the voice.
+- **tone** is where the emotion lives, always in English: "starts quiet and shaky, then shouts the last word". **details** adds the person ("a tired night-shift nurse").
+- **voice_clip** keeps a saved voice and has the same person speak another language or accent. Age and pitch stay with the clip (LC Voice Shaper moves those).
+- Wire **length** to the render node and **voice_name** to LC Save Audio.
+
+**LC H3 Dialogue 🎭 (BETA)**
+- A spoken scene from a script: one MiniMax H3 take per line in each speaker's saved voice (the cast from LC Load Voice), joined in order.
+- `[Name|tone] words`. The tone is how it sounds, not what they do: "a quick laugh, then bright and flirty on Me" beats "cheeky, wiping the bar".
+- **vision** (optional): an LC Vision model writes short tones out as delivery lines (**fix_tones**) and cleans the words up for speech (**fix_text**). Not wired, bypassed or muted: the script is used as written and both switches grey out.
+- **level** brings every line to the same loudness (H3 takes land 5 to 6 dB apart); **room_fill** fills the gaps with room tone from the takes.
+- **clips** gives every take on its own, **cues** the picture shot each line needs (JSON). Edit one line and only that line renders again.
 
 **LC Voice Changer 🔁 (BETA)**
 - Keeps the words, timing and feeling of a recording and swaps the voice (ChatterBox VC). Act a line yourself, then give it a designed voice.
@@ -242,7 +257,7 @@ Saved feelings that come with the pack (LC Emotion Editor): bitter, bored, excit
 
 ## H3 Long Video 🎬
 
-Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the same card that makes 5 s clips. **LC H3 Story 🎬** holds the cast, places and shots. **LC H3 Make 🎥** renders them and joins the movie. Example workflow: `MMH3 Showrunner V2.5.2` (with a guided tour: **Vision Assistant** → **Tour**).
+Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the same card that makes 5 s clips. **LC H3 Story 🎬** holds the cast, places and shots. **LC H3 Make 🎥** renders them and joins the movie. Example workflow: `MMH3 Showrunner V3.1` (with a guided tour: **Vision Assistant** → **Tour**).
 
 📘 **[User Guide](docs/showrunner/USER_GUIDE.md)**: every part of the workflow, step by step, with screenshots. ✍️ **[Prompting Guide](docs/showrunner/PROMPTING_GUIDE.md)**: how to word looks, outfits, actions and lines.
 
@@ -296,7 +311,7 @@ Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the s
 - **memory**: **clip** (default) feeds about 1 s of the first shot back on every cut so faces, clothes and voices stay put. **memory_gap** 5 s stops the cut from opening on that clip's pose.
 - **color_match**: 0 = off. 0.2 to 0.4 when **info** flags a scene drifting warmer or cooler.
 - **crf** 16 is close to lossless.
-- **info** reports the face match per shot (0.55 and up = same person, under 0.40 = someone else, redo it) and how smooth each join is.
+- **info** reports the face match per shot (0.55 and up = same person, under 0.40 = someone else, redo it) and how smooth each join is, picture and sound (a level or room-tone jump, a silent hole after the join).
 - A shot's 🎛 LoRAs go on a copy of the model for that shot only; the next cut starts from the pipe's model again.
 - 💡 960 x 544 is the low VRAM size. Frame Interpolate to 48 fps is the post step that clearly helps; upscalers were barely worth it in my tests.
 

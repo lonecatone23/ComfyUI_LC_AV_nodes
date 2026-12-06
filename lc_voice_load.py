@@ -104,7 +104,7 @@ class LCLoadVoice:
         name = (voice_name or "").strip() or stem(file)
         clip = cap(_load_audio(p), min(float(max_seconds), MAX_SECONDS))
         cast = dict(voices or {})
-        cast[name.lower()] = {"name": name, "audio": clip}
+        cast[name.lower()] = {"name": name, "audio": clip, "file": p}  # file: its .json (speaker, language) for LC H3 Dialogue
         return (cast, clip, name)
 
 

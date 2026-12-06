@@ -225,7 +225,7 @@ class LCVoiceShape:
     FUNCTION = "shape"
     CATEGORY = "LC AV/voice"
     DESCRIPTION = ("Pitch, voice size, liveliness, speed, warmth, softness and air for speech: deepen a man's voice, "
-                   "soften and lift a woman's, make a voice younger or older.")
+                   "soften and lift a woman's, make a voice younger or older. Output is mono.")
 
     def shape(self, audio, preset="Custom", pitch=0.0, voice_size=1.0, liveliness=1.0, speed=1.0, warmth_db=0.0,
               softness_db=0.0, air_db=0.0, tremble=0.0, breathiness=0.0, voice_name="", **_old):
@@ -239,8 +239,11 @@ class LCVoiceShape:
             warmth_db, softness_db, air_db = v["warmth_db"], v["softness_db"], v["air_db"]
             tremble, breathiness = v["tremble"], v["breathiness"]
         x = np.asarray(wave, dtype=np.float32)
-        peak_in = float(np.abs(x).max()) or 1.0
         info = []
+        if x.ndim == 2 and x.shape[0] > 1:  # a voice is one source: shaping each channel apart drifts them into an echo
+            x = x.mean(axis=0, keepdims=True)
+            info.append("mono")
+        peak_in = float(np.abs(x).max()) or 1.0
         if pitch or voice_size != 1.0 or liveliness != 1.0 or speed != 1.0 or tremble or breathiness:
             chans = [_world(ch, sr, pitch, voice_size, liveliness, speed, tremble, breathiness)
                      for ch in x]

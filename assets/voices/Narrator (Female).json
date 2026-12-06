@@ -1,0 +1,13 @@
+{
+ "voice": "Narrator (Female)",
+ "speaker": "a 40-year-old woman with a British accent, with a smooth voice, a polished, professional documentary narrator",
+ "sex": "Female",
+ "age": 40,
+ "language": "English",
+ "accent": "British",
+ "texture": "smooth",
+ "text": "Deep beneath the ocean, where sunlight never reaches, life has found a way. Creatures glow in the darkness, signalling to one another across the silence. It is a world we are only beginning to understand, and it is extraordinary.",
+ "tone": "smooth, polished and professional, calm wonder, gentle emphasis on 'extraordinary'",
+ "seed": 951,
+ "engine": "MiniMax H3, designed with LC H3 Voice Design"
+}

@@ -23,6 +23,7 @@ import time
 
 import folder_paths
 
+from .lc_h3_refmod import members as _rm_members
 from .lc_h3_refs import REFS_TYPE, build as _build_refs, frame_look, inside_comfy, outfit_name, strip_clothes
 from .lc_h3_segment import FPS, PLAN_TYPE, _is_done, _seg_path, project_dir, project_size, work_dir
 
@@ -643,7 +644,9 @@ def _sig(story: dict, seg: dict, shot: dict, place: dict | None) -> str:
         nm = str(c.get("name") or "").strip()
         if nm and re.search(rf"\b{re.escape(nm)}\b", text, re.I):
             crop = (c.get("picture") or {}).get("crop")
-            bits.append(f"{nm}:{_pic_file(c.get('picture'))}:{_pic_file(c.get('voice'))}" + (f":crop{crop}" if crop else ""))
+            rm = str(c.get("refmod") or "").strip()
+            bits.append(f"{nm}:{_pic_file(c.get('picture'))}:{_pic_file(c.get('voice'))}" + (f":crop{crop}" if crop else "")
+                        + (f":refmod:{rm}" if rm else ""))
     if _rec(shot):
         bits.append(f"line:{_pic_file(_rec(shot))}")
     v = _shot_view(shot, place)
@@ -1050,6 +1053,26 @@ def build_refs(story: dict):
         if not nm:
             continue
         pictured = any(o["picture"] for o in robe.get(nm, []))
+        rm = str(c.get("refmod") or "").strip()
+        rm_members = _rm_members(rm) if rm else []
+        if rm_members:
+            # 🎴 a RefMod on the card is this person (in their outfit 1): its angles replace the headshot and outfit
+            # pictures for H3, its voice the card's voice unless the card has its own clip. The look still goes in.
+            look = str(c.get("look") or "")
+            own_voice = bool(_pic_file(c.get("voice")))
+            for m in rm_members:
+                ref = {"file": rm, "member": m["i"], "angle": m["angle"]}
+                if m["kind"] == "image":
+                    face = m["angle"] in ("face", "headshot") or m["angle"].startswith("head_")
+                    items.append({"id": f"{c.get('id')}_rm{m['i']}", "kind": "image", "refmod": ref, "role": "face" if face else "full body",
+                                  "name": nm, "note": strip_clothes(look) if pictured else look})
+                elif m["kind"] == "audio" and not own_voice:
+                    items.append({"id": f"{c.get('id')}_rm{m['i']}", "kind": "audio", "refmod": ref, "role": "voice", "name": nm})
+            v = _pic_file(c.get("voice"))
+            if v:
+                items.append({"id": f"{c.get('id')}_voice", "kind": "audio", "file": v, "role": "voice", "name": nm,
+                              "trim": (c.get("voice") or {}).get("trim")})
+            continue
         f = _pic_file(c.get("picture"))
         if f:
             look = str(c.get("look") or "")
@@ -1572,6 +1595,28 @@ try:
                                                body.get("path", "")))
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
+
+    @PromptServer.instance.routes.get("/lc_h3/story/refmods")
+    async def _refmods_route(request):
+        """Every RefMod in models/refmods for the cast card's 🎴 slot: its angles, whether it has a voice, and the
+        decoded thumbnail of its front-most angle when a Make has cached one (input/lc_h3_refs/_refmods)."""
+        try:
+            from .lc_h3_refmod import _files, members as rm_members, preview_rel
+            out = []
+            for f in _files():
+                ms = rm_members(f)
+                pics = [m for m in ms if m["kind"] == "image"]
+                if not pics:
+                    continue
+                order = ["face", "headshot", "head_front", "front", "three_quarter"]
+                best = min(pics, key=lambda m: order.index(m["angle"]) if m["angle"] in order else 99)
+                rel = preview_rel(f, best["i"])
+                thumb = rel if os.path.exists(os.path.join(folder_paths.get_input_directory(), rel)) else ""
+                out.append({"file": f.replace("\\", "/"), "pictures": len(pics), "voice": any(m["kind"] == "audio" for m in ms),
+                            "angles": [m["angle"] or m["name"] for m in pics], "thumb": thumb})
+            return web.json_response({"refmods": out})
+        except Exception as exc:
+            return web.json_response({"error": str(exc), "refmods": []}, status=400)
 
     @PromptServer.instance.routes.get("/lc_h3/story/images")
     async def _images_route(request):
