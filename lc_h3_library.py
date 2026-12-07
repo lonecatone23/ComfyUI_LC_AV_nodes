@@ -2,12 +2,15 @@
 LC H3 library (no node): ready-made cast headshots, outfits, props and 360 panoramas for the Story cards.
 
 The pack ships the catalog and small thumbnails (assets/library/); the full pictures come from the online library on the
-first pick and stay in input/lc_h3_library/ (a picture in the pack's assets/library/full/ is used first, if there).
+first pick and stay in the LC Showrunner Library, in an "LC Pack" folder of each section (Characters/LC Pack/female/...,
+Locations/LC Pack/exterior/...). A picture in the pack's assets/library/full/ is used first, if there. Stories saved with the
+old input/lc_h3_library/ paths are moved over when they load.
 
   GET  /lc_h3/library?category=cast|outfits|props|360  -> {"items": [...]}, each with its card text and a thumbnail URL
   GET  /lc_h3/library/thumb?stem=...                    -> the thumbnail
   POST /lc_h3/library/get {stem}                        -> {"pic": {...}, "item": {...}}: the full picture (downloaded once)
-  POST /lc_h3/library/ensure {story}                    -> {"fetched": n}: downloads the library pictures a story uses
+  POST /lc_h3/library/ensure {story}                    -> {"fetched": n, "moved": n, "story"}: downloads the library
+                                                           pictures a story uses; "story" comes back when old paths moved
 """
 from __future__ import annotations
 
@@ -20,7 +23,9 @@ import folder_paths
 PACK = os.path.dirname(os.path.abspath(__file__))
 LIB = os.path.join(PACK, "assets", "library")
 BASE_URL = "https://huggingface.co/datasets/Lonecatone23/lc-h3-library/resolve/main/"
-CACHE_SUB = "lc_h3_library"
+OLD_SUB = "lc_h3_library"  # the cache before the LC Showrunner Library (2026-12-06)
+PACK_DIR = "LC Pack"
+SECTION = {"cast": "Characters", "outfits": "Outfits", "props": "Props", "360": "Locations"}
 _catalog = {}
 
 
@@ -42,8 +47,33 @@ def _safe_rel(rel: str) -> str:
     return rel
 
 
+def _sub(rel: str) -> str:
+    """The input/ subfolder a catalog file lands in: "cast/female/a.png" -> "LC Showrunner Library/Characters/LC Pack/female"."""
+    from .lc_library import NAME
+
+    parts = rel.split("/")
+    return "/".join([NAME, SECTION.get(parts[0], "Props"), PACK_DIR] + parts[1:-1])
+
+
 def _local(rel: str) -> str:
-    return os.path.join(folder_paths.get_input_directory(), CACHE_SUB, *rel.split("/"))
+    return os.path.join(folder_paths.get_input_directory(), *_sub(rel).split("/"), rel.split("/")[-1])
+
+
+def _old_local(rel: str) -> str:
+    return os.path.join(folder_paths.get_input_directory(), OLD_SUB, *rel.split("/"))
+
+
+def _rel_of(sub: str, filename: str) -> str:
+    """The catalog path of a story picture in the library (new or old folder), or ""."""
+    if sub == OLD_SUB or sub.startswith(OLD_SUB + "/"):
+        return "/".join(sub.split("/")[1:] + [filename])
+    from .lc_library import NAME
+
+    parts = sub.split("/")
+    if len(parts) >= 3 and parts[0] == NAME and parts[2] == PACK_DIR:
+        cat = next((k for k, v in SECTION.items() if v == parts[1]), "")
+        return "/".join([cat] + parts[3:] + [filename]) if cat else ""
+    return ""
 
 
 def fetch(stem: str, announce: bool = False) -> tuple:
@@ -55,7 +85,11 @@ def fetch(stem: str, announce: bool = False) -> tuple:
     dest = _local(rel)
     if not os.path.isfile(dest):
         shipped = os.path.join(LIB, "full", *rel.split("/"))
-        if os.path.isfile(shipped):
+        old = _old_local(rel)
+        if os.path.isfile(old):  # already downloaded to the old cache
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            os.replace(old, dest)
+        elif os.path.isfile(shipped):
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             import shutil
 
@@ -64,15 +98,14 @@ def fetch(stem: str, announce: bool = False) -> tuple:
             from .lc_first_download import download
 
             download(BASE_URL + rel, dest, f"library {item.get('name') or stem}", cancel=False, announce=announce)
-    sub = "/".join([CACHE_SUB] + rel.split("/")[:-1])
-    return {"type": "input", "subfolder": sub, "filename": rel.split("/")[-1]}, item
+    return {"type": "input", "subfolder": _sub(rel), "filename": rel.split("/")[-1]}, item
 
 
-def ensure_pics(data) -> int:
-    """Downloads every library picture a story points at that isn't on disk yet (the sample story, a shared one).
-    Returns how many came down."""
+def ensure_pics(data) -> tuple:
+    """Downloads every library picture a story points at that isn't on disk yet (the sample story, a shared one), and
+    points old lc_h3_library/ pictures at their new folder (in place). Returns (downloaded, moved)."""
     by_file = {it.get("file"): stem for stem, it in catalog().items()}
-    got = 0
+    got = moved = 0
     stack = [data]
     while stack:
         x = stack.pop()
@@ -82,15 +115,18 @@ def ensure_pics(data) -> int:
         if not isinstance(x, dict):
             continue
         sub = str(x.get("subfolder") or "").replace("\\", "/")
-        if x.get("type") == "input" and x.get("filename") and (sub == CACHE_SUB or sub.startswith(CACHE_SUB + "/")):
-            rel = "/".join(sub.split("/")[1:] + [str(x["filename"])])
+        rel = _rel_of(sub, str(x.get("filename") or "")) if x.get("type") == "input" and x.get("filename") else ""
+        if rel:
             stem = by_file.get(rel)
             if stem and not os.path.isfile(_local(rel)):
                 fetch(stem, announce=True)
                 got += 1
+            if sub != _sub(rel):
+                x["subfolder"] = _sub(rel)
+                moved += 1
             continue
         stack += list(x.values())
-    return got
+    return got, moved
 
 
 try:
@@ -135,8 +171,9 @@ try:
     async def _ensure(request):
         try:
             data = await request.json()
-            got = await asyncio.get_running_loop().run_in_executor(None, ensure_pics, data.get("story"))
-            return web.json_response({"fetched": got})
+            story = data.get("story")
+            got, moved = await asyncio.get_running_loop().run_in_executor(None, ensure_pics, story)
+            return web.json_response({"fetched": got, "moved": moved, **({"story": story} if moved else {})})
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
 except Exception as _e:  # pragma: no cover - outside ComfyUI

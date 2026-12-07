@@ -216,7 +216,7 @@ def sentences(refs):
     return " ".join(out)
 
 
-_CLOTHING = re.compile(r"\b(sweaters?|jumpers?|blouses?|shirts?|t-shirts?|tees?|tops?|jackets?|coats?|parkas?|hoodies?|dress(es)?|"
+_CLOTHING = re.compile(r"\b(sweaters?|jumpers?|blouses?|shirts?|t-shirts?|tees?|tops?|jackets?|coats?|parkas?|hoodies?|(sun|night|maxi|midi|mini|slip|wrap|sweater|shirt)?dress(es)?|"
                        r"skirts?|suits?|jumpsuits?|bodysuits?|catsuits?|spacesuits?|flightsuits?|armou?r|"
                        r"blazers?|vests?|cardigans?|jeans|trousers|pants|shorts|uniforms?|scarf|scarves|hats?|caps?|"
                        r"gowns?|robes?|aprons?|overalls|tank|leggings|stockings|tights|socks|shoes?|boots?|heels?|sneakers?|"

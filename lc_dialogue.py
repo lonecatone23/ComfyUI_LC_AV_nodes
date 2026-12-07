@@ -61,6 +61,11 @@ def _voice_dirs():
     except Exception:
         pass
     dirs += [os.path.join(folder_paths.models_dir, "voices"), os.path.join(folder_paths.get_input_directory(), "voices")]
+    try:
+        from .lc_library import ensure
+        dirs.append(ensure())  # LC Showrunner Library: a character's voice clips live in their folder
+    except Exception:
+        pass
     dirs.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "voices"))  # the pack voices, last
     return [d for d in dict.fromkeys(dirs) if os.path.isdir(d)]
 

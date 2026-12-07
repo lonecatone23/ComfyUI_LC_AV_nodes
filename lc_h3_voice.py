@@ -75,7 +75,8 @@ SCRIPTS = {
 }
 SCRIPT_FRAMES = 313  # 13 s at 24 fps
 SCRIPT_TIP = ("A set script for building a voice: a 13 s take that moves through feelings, so the saved voice has "
-              "range. It replaces the line and tone. English only for now. Custom uses the line and tone.")
+              "range. Picking one shows its line and tone in the boxes; editing either box switches back to Custom. "
+              "Custom brings back your own line and tone. English only for now.")
 
 
 def take_frames(line, script):
@@ -187,3 +188,15 @@ class LCH3VoiceDesign:
 
 NODE_CLASS_MAPPINGS = {"LCH3VoiceDesign": LCH3VoiceDesign}
 NODE_DISPLAY_NAME_MAPPINGS = {"LCH3VoiceDesign": "LC H3 Voice Design 🎙️ (BETA)"}
+
+
+try:
+    from aiohttp import web
+    from server import PromptServer
+
+    @PromptServer.instance.routes.get("/lc_av/h3_voice_scripts")
+    async def _lc_h3_voice_scripts(request):
+        """The set scripts for the node's JS: picking one shows its line and tone in the boxes."""
+        return web.json_response({"scripts": {k: {"line": v[0], "tone": v[1]} for k, v in SCRIPTS.items() if v}})
+except Exception:
+    pass

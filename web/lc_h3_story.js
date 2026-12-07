@@ -254,12 +254,14 @@ async function upload(file, project) {
 /** A story that uses library pictures (the sample story, a shared one): fetch the ones not on disk yet, then redraw. */
 async function fetchLibraryPics(node) {
   const w = widget(node, "story");
-  if (!String(w?.value || "").includes('"lc_h3_library')) return;
+  const v = String(w?.value || "");
+  if (!v.includes('"lc_h3_library') && !v.includes("/LC Pack")) return; // old cache paths move to the LC Showrunner Library
   try {
     const j = await api.fetchApi("/lc_h3/library/ensure", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ story: getData(node) }) }).then((r) => r.json());
     if (j.error) throw new Error(j.error);
-    if (j.fetched) render(node);
+    if (j.moved && j.story) setData(node, j.story, true);
+    else if (j.fetched) render(node);
   } catch (err) {
     status(node, `📚 Library pictures: ${err.message}`, true);
   }
@@ -267,7 +269,7 @@ async function fetchLibraryPics(node) {
 
 /** A cast or prop picture onto plain grey (BiRefNet on the server): a card's own background leaks into every shot. */
 async function onGrey(node, pic) {
-  if (String(pic?.subfolder || "").startsWith("lc_h3_library")) return pic; // library pictures are on grey already
+  if (/(^lc_h3_library|^LC Showrunner Library\/[^/]+\/LC Pack)(\/|$)/.test(String(pic?.subfolder || ""))) return pic; // library pictures are on grey already
   status(node, "✂️ Taking the background out…");
   try {
     const j = await api.fetchApi("/lc_h3/story/cutout", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -527,32 +529,63 @@ const cropCSS = (c) => {
   return `background-size:${100 / w}% ${100 / h}%;background-position:${pos(x, w)}% ${pos(y, h)}%;`;
 };
 // ------------------------------------------------------------------ 🎴 RefMods (models/refmods) for the cast cards
+// The list is asked again when it is over 5 s old or a 🎴 picker is opened, so a RefMod made (or remade) since
+// shows up without reloading the page. The cards redraw only when the list really changed.
 let RM_LIST = null;
 let RM_ASK = null;
-const refmodList = (node) => {
-  if (RM_LIST) return RM_LIST;
-  if (!RM_ASK) {
-    RM_ASK = api.fetchApi(`/lc_h3/story/refmods?t=${Date.now()}`).then((r) => r.json())
-      .then((j) => { RM_LIST = j.refmods || []; render(node); })
-      .catch(() => { RM_LIST = []; });
-  }
-  return [];
+let RM_TIME = 0;
+const refmodFetch = (node) => {
+  if (RM_ASK) return;
+  RM_ASK = api.fetchApi(`/lc_h3/story/refmods?t=${Date.now()}`).then((r) => r.json())
+    .then((j) => {
+      const next = j.refmods || [];
+      const changed = JSON.stringify(next) !== JSON.stringify(RM_LIST);
+      RM_LIST = next;
+      if (changed) render(node);
+    })
+    .catch(() => { RM_LIST = RM_LIST || []; })
+    .finally(() => { RM_ASK = null; RM_TIME = Date.now(); });
 };
-const refmodInfo = (node, file) => refmodList(node).find((r) => r.file === file);
-const rmName = (file) => String(file || "").split("/").pop().replace(/\.safetensors$/i, "");
+const refmodList = (node) => {
+  if (!RM_LIST || Date.now() - RM_TIME > 5000) refmodFetch(node);
+  return RM_LIST || [];
+};
+const rmName = (file) => String(file || "").replace(/\\/g, "/").split("/").pop().replace(/\.safetensors$/i, "");
+// a card saved before its RefMod moved (into a character's library folder) still finds it by file name, like the server
+const refmodInfo = (node, file) => {
+  const list = refmodList(node);
+  const f = String(file || "").replace(/\\/g, "/");
+  return list.find((r) => r.file === f) || (f ? list.find((r) => rmName(r.file).toLowerCase() === rmName(f).toLowerCase()) : undefined);
+};
+// "Characters/Parka Girl/x.safetensors" -> group "Characters ▸ Parka Girl"; a file at the top -> "models/refmods"
+const rmGroup = (file) => {
+  const parts = String(file || "").split("/").slice(0, -1);
+  return parts.length ? parts.join(" ▸ ") : "refmods";
+};
+const rmOptions = (names, pick, missing) => {
+  const opt = (f, label) => `<option value="${esc(f)}"${f === pick ? " selected" : ""}>${label}</option>`;
+  let html = opt("", "🎴 RefMod…");
+  if (missing && pick) html += opt(pick, `⚠️ ${esc(rmName(pick))} (not found)`);
+  const groups = {};
+  for (const f of names) (groups[rmGroup(f)] ||= []).push(f);
+  for (const g of Object.keys(groups).sort((a, b) => (a === "refmods") - (b === "refmods") || a.localeCompare(b)))
+    html += `<optgroup label="${esc(g)}">${groups[g].map((f) => opt(f, "🎴 " + esc(rmName(f)))).join("")}</optgroup>`;
+  return html;
+};
 const refmodHTML = (node, c, i) => {
   const list = refmodList(node);
   const cur = c.refmod || "";
   const info = refmodInfo(node, cur);
   const names = list.map((r) => r.file);
-  if (cur && !names.includes(cur)) names.unshift(cur);
+  const missing = !!(cur && RM_LIST && !info);
+  const pick = info ? info.file : cur;
   const thumb = info?.thumb ? api.apiURL(`/view?${new URLSearchParams({ filename: info.thumb.split("/").pop(), subfolder: info.thumb.split("/").slice(0, -1).join("/"), type: "input" })}`) : "";
   const tip = cur
     ? `🎴 ${rmName(cur)}: ${info ? `${info.pictures} angles (${info.angles.join(", ")})${info.voice ? " + a voice" : ""}` : "not found in models/refmods"}. H3 uses these angles for this person instead of the headshot and outfit pictures; close-ups get only the face angles. The look words still go in. The headshot stays for storyboard pictures.`
     : "🎴 RefMod: pick one from models/refmods (made with LC H3 RefMod Maker). It holds this person in every shot. Empty = the headshot and outfit pictures, as before.";
   return `<div class="lcst-rm" title="${esc(tip)}" style="width:84px;margin-top:4px">
       ${thumb ? `<div style="width:84px;height:84px;border-radius:6px;background:#222 url('${thumb}') center/cover;outline:2px solid #c9a227"></div>` : cur ? `<div style="width:84px;height:40px;border-radius:6px;background:#2a2a33;color:#c9a227;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center">🎴 ${esc(rmName(cur).slice(0, 12))}</div>` : ""}
-      <select data-rm="${i}" style="width:84px;font-size:11px">${["", ...names].map((f) => `<option value="${esc(f)}"${f === cur ? " selected" : ""}>${f ? "🎴 " + esc(rmName(f)) : "🎴 RefMod…"}</option>`).join("")}</select>
+      <select data-rm="${i}" style="width:84px;font-size:11px">${rmOptions(names, pick, missing)}</select>
     </div>`;
 };
 
@@ -2010,7 +2043,7 @@ function render(node) {
             <button class="lcst-b" data-del="cast|${i}" title="Remove this person">${TRASH}</button>
           </div>
           <textarea rows="2" data-c="${i}" data-f="look" placeholder="mid twenties, a soft oval face, green eyes, light freckles, fair skin, long wavy blonde hair" title="Describe the head and hair in detail, then stop: age, face, eyes, freckles, skin, hair. Never clothes. The headshot is made from this, and clothes in a headshot beat every outfit picture.">${esc(c.look)}</textarea>
-          <input data-c="${i}" data-f="outfit_notes" value="${esc(c.outfit_notes)}" placeholder="👗 outfit, in full detail: a cream cable knit sweater, a black pleated skirt, knee-high black boots" title="Describe the whole outfit head to toe in detail. Only the 👗 outfit picture is made from this (LC H3 Story Card Prompt: cast card + outfit). H3 never reads these words: it sees the picture.">
+          <input data-c="${i}" data-f="outfit_notes" value="${esc(c.outfit_notes)}" placeholder="👗 outfit, in full detail: a cream cable knit sweater, a black pleated skirt, knee-high black boots" title="Describe the whole outfit head to toe in detail. Only the 👗 outfit picture is made from this (LC H3 Story Card Prompt: cast card + outfit). H3 reads only the first piece of clothing as its name (&quot;wearing cream cable knit sweater&quot;), so put the main piece first.">
         </div></div>`).join("")}
     <button class="lcst-b lcst-add" data-add="cast">➕ Add person</button>
     </div></section>
@@ -2390,6 +2423,7 @@ function render(node) {
     d.shots[Number(b.dataset.norec)].line_audio = null;
     save(true);
   }));
+  q("[data-rm]").forEach((sel) => (sel.onmousedown = () => refmodFetch(node)));
   q("[data-rm]").forEach((sel) => (sel.onchange = () => {
     d.cast[Number(sel.dataset.rm)].refmod = sel.value || null;
     save(true);

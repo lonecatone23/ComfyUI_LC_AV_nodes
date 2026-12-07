@@ -768,6 +768,11 @@ def wardrobe(story: dict) -> dict:
         if _pic_file(c.get("outfit_picture")):
             items.append({"id": f"{c.get('id')}_dress", "label": outfit_name(c.get("outfit_notes")), "picture": c["outfit_picture"],
                           "card": None, "notes": ""})
+        elif str(c.get("refmod") or "").strip() and outfit_name(c.get("outfit_notes"), ""):
+            # 🎴 the RefMod's angles show the clothes, but with no name H3 drifted off them; "wearing the red sundress"
+            # held it (outfit bench 2026-12-06)
+            items.append({"id": f"{c.get('id')}_rmdress", "label": outfit_name(c.get("outfit_notes")), "picture": None,
+                          "card": None, "notes": "", "refmod": True})
     for o in story.get("outfits", []) or []:
         if not isinstance(o, dict) or not str(o.get("name") or "").strip():
             continue
@@ -826,7 +831,7 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
         for c in ([] if nobody else cast):
             nm = c["name"].strip()
             o = worn.get(nm)
-            if o and o["picture"]:
+            if o and (o["picture"] or o.get("refmod")):
                 # the outfit picture shows the clothes: no clothing words (they beat the picture and pull close-ups wide)
                 look = strip_clothes(look_of[c["name"]])
                 state = _UNDRESS.search(o["label"] + " " + (o.get("notes") or ""))
@@ -864,6 +869,9 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
         elif nm not in pictured and clothes_said:
             warnings.append(f"💡 {nm}: put the clothes in a 👗 outfit picture on the cast card. Clothing words beat the picture "
                             "and pull close-ups wide.")
+        elif nm not in pictured and not robe.get(nm) and str(c.get("refmod") or "").strip():
+            warnings.append(f"💡 {nm}: name the clothes in the 👗 outfit box (red sundress first). The 🎴 RefMod shows them, "
+                            "the name keeps them on.")
         elif nm not in pictured and not robe.get(nm):
             # headshot cards carry no clothes: with no outfit either, H3 and Krea dressed her differently every shot (test)
             warnings.append(f"👗 {nm} has no outfit picture: the clothes will change from shot to shot. Add a 👗 outfit picture "

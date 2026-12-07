@@ -761,7 +761,7 @@ class LCSaveVideo:
                 "crf": (
                     "INT",
                     {
-                        "default": 22,
+                        "default": 19,
                         "min": 0,
                         "max": 51,
                         "tooltip": "Same meaning as VHS Video Combine crf.",
@@ -856,7 +856,7 @@ class LCSaveVideo:
         filename_prefix="LC_AV",
         format="video/h264-mp4",
         pix_fmt="yuv420p",
-        crf=22,
+        crf=19,
         save_metadata=True,
         civitai_lookup=False,
         pingpong=False,

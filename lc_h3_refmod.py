@@ -32,13 +32,49 @@ LABEL = {"image": "Picture", "video": "Video", "audio": "Audio"}
 
 if FOLDER not in folder_paths.folder_names_and_paths:
     folder_paths.folder_names_and_paths[FOLDER] = ([os.path.join(folder_paths.models_dir, FOLDER)], {".safetensors"})
+try:
+    from . import lc_library
+
+    lc_library.register(FOLDER, os.path.join(folder_paths.models_dir, FOLDER), {".safetensors"})
+except Exception:
+    lc_library = None
 
 
 def _files():
+    """Every RefMod in models/refmods and the LC Showrunner Library (hidden "_" folders left out)."""
     try:
-        return sorted(folder_paths.get_filename_list(FOLDER))
+        names = folder_paths.get_filename_list(FOLDER)
     except Exception:
         return []
+    names = [n for n in names if n.lower().endswith(".safetensors")]
+    if lc_library:
+        names = [n for n in names if not lc_library.hidden(n)]
+    return sorted(dict.fromkeys(n.replace("\\", "/") for n in names), key=str.lower)
+
+
+def _find(name):
+    """Full path of a RefMod name. A name saved before a file moved (into a character's library folder, say) is
+    still found by its file name."""
+    name = str(name or "").replace("\\", "/").strip()
+    if not name:
+        return ""
+    for n in (name.replace("/", os.sep), name):
+        try:
+            p = folder_paths.get_full_path(FOLDER, n)
+        except Exception:
+            p = None
+        if p:
+            return p
+    base = os.path.basename(name).lower()
+    for f in _files():
+        if os.path.basename(f).lower() == base:
+            try:
+                p = folder_paths.get_full_path(FOLDER, f.replace("/", os.sep)) or folder_paths.get_full_path(FOLDER, f)
+            except Exception:
+                p = None
+            if p:
+                return p
+    return ""
 
 
 def _valid(kind, z):
@@ -88,14 +124,7 @@ PREVIEW_SUB = "lc_h3_refs/_refmods"  # decoded member pictures, in input/ (thumb
 
 def refmod_path(name) -> str:
     """A RefMod picked on a card ("bench/outfit/tee.safetensors") as its full path in models/refmods, or ""."""
-    name = str(name or "").replace("\\", "/").strip()
-    if not name:
-        return ""
-    try:
-        p = folder_paths.get_full_path(FOLDER, name.replace("/", os.sep)) or folder_paths.get_full_path(FOLDER, name)
-    except Exception:
-        p = None
-    return p or ""
+    return _find(name)
 
 
 def angle_of(member_name: str) -> str:
@@ -253,8 +282,13 @@ class LCH3RefModLoad:
     DESCRIPTION = ("Loads a RefMod (H3 references saved as latents) from models/refmods. Plug it into LC H3 RefMod "
                    "Apply.")
 
+    @classmethod
+    def VALIDATE_INPUTS(cls, refmod):
+        # a RefMod saved under its old place (moved into the library) still loads by its file name
+        return True if _find(refmod) else f"RefMod not found: {refmod} (models/refmods or input/LC Showrunner Library)"
+
     def load(self, refmod, use=USE[0]):
-        path = folder_paths.get_full_path(FOLDER, refmod)
+        path = _find(refmod)
         if not path:
             raise FileNotFoundError(f"RefMod not found: {refmod} (put RefMods in ComfyUI/models/refmods)")
         items = read_refmod(path, use)
@@ -384,7 +418,7 @@ class LCH3RefModMaker:
                 "pictures": ("IMAGE", {"tooltip": "The angles, as a batch or a list: every picture becomes its own "
                                                   "reference. Sizes can differ in a list."}),
                 "vae": ("VAE", {"tooltip": "H3 video VAE."}),
-                "name": ("STRING", {"default": "my_character", "tooltip": "File name. A taken name gets _2, _3 ..."}),
+                "name": ("STRING", {"default": "my_character", "tooltip": "File name. overwrite on: a remake replaces it. Off: a taken name gets _2, _3 ..."}),
                 "names": ("STRING", {"default": NAMES, "tooltip": "One name per picture, in order, split by commas. "
                                                                   "Pictures past the list get picture_6, picture_7 ..."}),
                 "short_edge": ("INT", {"default": 1024, "min": 256, "max": 2048, "step": 32,
@@ -398,6 +432,8 @@ class LCH3RefModMaker:
                 "voice_seconds": ("FLOAT", {"default": 20.0, "min": 1.0, "max": 60.0, "step": 1.0,
                                             "tooltip": "The voice clip is cut to this length."}),
                 "subfolder": ("STRING", {"default": "", "tooltip": "Folder inside models/refmods."}),
+                "overwrite": ("BOOLEAN", {"default": True, "tooltip": "On: a RefMod with the same name is replaced, so "
+                                          "workflows that load it get the new one. Off: saves as name_2, name_3 ..."}),
             },
         }
 
@@ -415,10 +451,11 @@ class LCH3RefModMaker:
                    "ComfyUI-MiniMaxH3Mod reads too.")
 
     def make(self, pictures, vae, name, names, short_edge, save, voice=None, audio_vae=None, voice_seconds=None,
-             subfolder=None):
+             subfolder=None, overwrite=None):
         one = lambda v, d=None: (v[0] if isinstance(v, list) and v else (d if isinstance(v, list) or v is None else v))
         vae, name, names, short_edge, save = one(vae), one(name, ""), one(names, ""), one(short_edge, 1024), one(save, True)
         voice, audio_vae, voice_seconds, subfolder = one(voice), one(audio_vae), one(voice_seconds, 20.0), one(subfolder, "")
+        overwrite = one(overwrite, True)
         name = re.sub(r"[^\w\-. ]", "_", str(name or "").strip()).strip(". ") or "my_character"
         labels = [re.sub(r"[^\w\-]", "_", n.strip()) for n in str(names or "").split(",") if n.strip()]
         frames = [img[b:b + 1] for img in (pictures or []) if img is not None for b in range(img.shape[0])]
@@ -453,7 +490,10 @@ class LCH3RefModMaker:
             if ".." in sub.replace("\\", "/").split("/"):
                 raise ValueError("subfolder can't leave models/refmods.")
             root = folder_paths.get_folder_paths(FOLDER)[0]
-            path = save_bundle(_free_path(os.path.join(root, sub), name), name, items)
+            folder = os.path.join(root, sub)
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, name + ".safetensors") if overwrite else _free_path(folder, name)
+            path = save_bundle(path, name, items)
             lines.append("saved " + os.path.relpath(path, root))
         preview = _strip(shown) if shown else torch.zeros(1, 64, 64, 3)
         return {"ui": {"text": ["\n".join(lines)]}, "result": (items, "\n".join(lines), preview)}

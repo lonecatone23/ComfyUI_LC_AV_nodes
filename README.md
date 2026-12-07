@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.3 · **55 nodes**
+* **Version:** 0.7.4 · **55 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -189,6 +189,7 @@ ComfyUI/
 **LC H3 Voice Design 🎙️ (BETA)**
 - Designs a voice with MiniMax H3 from **sex, age** (10 to 80), **language** (15), **accent** and **texture**. The picture is thrown away; the sound is the voice.
 - **tone** is where the emotion lives, always in English: "starts quiet and shaky, then shouts the last word". **details** adds the person ("a tired night-shift nurse").
+- **script**: picking one fills **line** and **tone** so you can see and tweak them. Edit either box and it goes back to **Custom**; picking **Custom** again brings back your own text.
 - **voice_clip** keeps a saved voice and has the same person speak another language or accent. Age and pitch stay with the clip (LC Voice Shaper moves those).
 - Wire **length** to the render node and **voice_name** to LC Save Audio.
 
@@ -266,9 +267,18 @@ Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the s
 - ✋ **The H3 prompt shows the shot's lines.** Make wraps the people, pictures and sound around them when the shot is made (the full prompt is saved in `takes/seg_NNN.json`). Open the shot's **H3 prompt** to read it. One thing is left out quietly: a place's sound line loses any clause about speech ("nobody speaks"), because naming speech makes H3 speak. You see the result in the H3 prompt.
 - **Cast card:** a name, who they are (woman, man, cat, etc.), their look, a headshot (head and hair only), a 👗 outfit picture and a voice.
     - 💡 Use a neutral face on a plain grey background. A card's background, props and expression leak into every shot it's in.
+    - 🎴 **RefMod** (optional): its angles replace the headshot and outfit pictures, and its voice fills 🎤 unless the card has its own clip. Put the main piece of clothing first in the 👗 outfit box ("red sundress, ..."): every shot gets "wearing red sundress", which keeps the clothes on.
 - **Outfit card:** a change of clothes, with a simple name ("red cocktail dress"), who wears it, a head-to-toe description and a picture. A state of dress works too ("naked", "topless, black jeans", "wrapped in a white towel"): H3 gets it as written.
 - **Prop card:** an object that matters (a cup, a sign), with its own picture.
-- 📚 Every cast, outfit, prop and 🌐 360 slot has a **Library** tab: 102 ready-made pictures, free (CC BY 4.0).
+- 📚 Every cast, outfit, prop and 🌐 360 slot has a **Library** tab: 102 ready-made pictures, free (CC BY 4.0). A picture downloads the first time you pick it and lands in the **LC Pack** folder of its section in the LC Showrunner Library.
+- 📂 **LC Showrunner Library** (`input/LC Showrunner Library`): one place for everything you reuse. RefMods and voice clips in it show up in the RefMod and voice pickers too. Folders starting with `_` stay hidden.
+```
+LC Showrunner Library/
+├── Characters/   (one folder per person: headshot, outfits, voices, RefMods)
+├── Outfits/      (clothes anyone can wear)
+├── Locations/    (places and 360 panoramas, shared by every project)
+└── Props/
+```
 - **Place card:** a description, the sound of the room ("rain on the window, cups clinking, footsteps": sounds only, never who speaks) and a picture of it empty. A **360 panorama** lets close-ups face any side of the room: aim them with the 🌐 viewer on the shot.
 - **Shot card:** framing, who it's on (everyone, one person, or **nobody** for an empty shot), camera move, cut or keep rolling, the action, who speaks and the line.
     - 🎞 **keep rolling** carries straight on from the shot before and **locks** its framing, place, 🌐 angle, outfits and start frame (🔒). People can still walk in, and they get their face pictures.
@@ -327,12 +337,12 @@ Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the s
 - ⚠️ H3 was trained to about 15 s; longer clips get a warning in **info**.
 
 **LC H3 RefMod Maker (BETA) 🎴** + **LC H3 RefMod Loader (BETA) 🎴** + **LC H3 RefMod Apply (BETA) 🎴**
-- **Maker**: every picture in the batch becomes its own reference, plus an optional **voice** clip. Saves to `models/refmods/<name>`. **names** labels them in order (face, three_quarter, side, back, full_body).
+- **Maker**: every picture in the batch becomes its own reference, plus an optional **voice** clip. Saves to `models/refmods/<name>`. **overwrite** (on) replaces a RefMod with the same name; off saves name_2, name_3 instead. **names** labels them in order (face, three_quarter, side, back, full_body).
     - 💡 Example workflow: `Lonecat's Krea2 RefMod Maker V1.0` makes the 5 angles from one picture with Krea 2 Identity Edit, stops at the Final Gate, then saves the pictures and the RefMod.
 - A RefMod is an H3 reference saved as latents: pictures and voices encoded once, kept in `models/refmods`, added to any H3 conditioning in no time. Reads the bundles and single files made with **ComfyUI-MiniMaxH3Mod**.
 - ✋ **Works on FL2VA.** Wire Apply after **MiniMax H3 Image To Video**'s positive: the start frame sets the scene, the RefMod keeps the person.
     - 💡 Save the angles as **separate pictures** (face, three-quarter, side, back, full body) on a plain grey background. In my tests it raised the face match from 0.36 - 0.59 to 0.44 - 0.72, and on a turnaround (starts with her back to the camera) from under 0.10 to 0.24 - 0.73.
-- **use** (Loader): **everything**, **pictures** only, or **voice** only.
+- **use** (Loader): **everything**, **pictures** only, or **voice** only. The Loader lists `models/refmods` and the LC Showrunner Library; a saved RefMod that's gone shows **⚠️ not found** on the picker.
 - **strength**: 1.0 = the full reference. Lower blurs it toward a loose hint.
 - **voice** (Apply): any clip of the voice plus the H3 **audio VAE**. It becomes one more `<Audio n>`: add "She speaks in the voice from <Audio 1>." to the prompt. **voice_seconds** cuts the clip (20 s).
 - **info** lists the labels this node added (`<Picture 1>` to `<Picture 5>`, `<Audio 1>`). Name them in the prompt. Chain Apply nodes to stack RefMods: the numbers carry on.
