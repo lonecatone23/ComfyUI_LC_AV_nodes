@@ -158,6 +158,7 @@ class LCVoiceDesign:
                        "The name: wire it with the audio into LC Save Audio (keep it) or LC Load Voice (this run).")
     FUNCTION = "design"
     CATEGORY = "LC AV/voice"
+    DEPRECATED = True  # replaced by the MiniMax H3 voice nodes: hidden from search, saved workflows still load and run
     DESCRIPTION = ("Design a voice (Maya1) from the words Maya was trained on, in one take that moves through feelings, "
                    "and save it as a speaker for LC Dialogue.")
 
@@ -309,6 +310,7 @@ class LCEmotionMix:
                        "The mix as a script tag: [Haley|sad:0.5,angry:0.3].")
     FUNCTION = "mix_it"
     CATEGORY = "LC AV/voice"
+    DEPRECATED = True  # replaced by the MiniMax H3 voice nodes: hidden from search, saved workflows still load and run
     DESCRIPTION = ("Builds a feeling (valence / arousal pad plus named emotions) and plays it on a test voice. Save "
                    "emotion keeps it by name as an asset: 'bitter' works for everyone in LC Dialogue, 'Haley bitter' "
                    "only for Haley. Saved and premade emotions show as purple buttons: click one to load it.")
@@ -364,6 +366,7 @@ class LCVoiceMatch:
     RETURN_NAMES = ("match", "info")
     FUNCTION = "match"
     CATEGORY = "LC AV/voice"
+    DEPRECATED = True  # replaced by the MiniMax H3 voice nodes: hidden from search, saved workflows still load and run
     DESCRIPTION = "How alike two voices are (1.0 = the same voice), measured by a speaker encoder. Checks a clone against its clip."
 
     def match(self, engine, reference, audio):
@@ -376,8 +379,8 @@ class LCVoiceMatch:
 
 
 NODE_CLASS_MAPPINGS = {"LCVoiceDesign": LCVoiceDesign, "LCEmotionMix": LCEmotionMix, "LCVoiceMatch": LCVoiceMatch}
-NODE_DISPLAY_NAME_MAPPINGS = {"LCVoiceDesign": "LC Voice Design 🎙️ (BETA)", "LCEmotionMix": "LC Emotion Editor 🎨",
-                              "LCVoiceMatch": "LC Voice Match 🔍"}
+NODE_DISPLAY_NAME_MAPPINGS = {"LCVoiceDesign": "LC Voice Design 🎙️ (deprecated)", "LCEmotionMix": "LC Emotion Editor 🎨 (deprecated)",
+                              "LCVoiceMatch": "LC Voice Match 🔍 (deprecated)"}
 
 
 try:

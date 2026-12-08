@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.5 · **56 nodes**
+* **Version:** 0.7.6 · **52 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -50,6 +50,7 @@ Optional example graph: `workflows/LC_AV Node Examples.json`
 | LC Save Video Metadata 🏷️ | `LCSaveVideoMetadata` | `LC_SAVE_META` + A1111 `parameters`. Works with Save Video or LC123 Save Image. |
 | LC Final Frame 🖼️ | `LCFinalFrame` | Last frame of an IMAGE batch. |
 | LC VAE Decode 🧩 | `LCVaeDecode` | Boolean wrapper: core `VAEDecode` or core `VAEDecodeTiled`. |
+| LC Tiny VAE (Down)loader | `LCTinyVAELoader` | taeh3, taehv or taeltx_2 (tiny live-preview VAEs) from `models/vae` or `models/vae_approx`. Missing = downloads it. A wrong file with the same name gets a "Wrong VAE" toast, is kept as `.wrong` and replaced. |
 | LC Get Latent Size 📐 | `LCGetLatentSize` | Pixel width / height, batch, frames. Optional VAE for compression. |
 | LC Load Audio 📂 | `LCLoadAudio` | Load from input. `start_time` / `end_time` cut, preview / pause, timeline handles. **transcript** out: the .txt / .srt LC Save Audio saved next to the clip, cut to match. |
 | LC Audio Duration ⏱️ | `LCAudioDuration` | Seconds int + float (and minutes). |
@@ -58,7 +59,18 @@ Optional example graph: `workflows/LC_AV Node Examples.json`
 | LC Audio Separate 🎼 | `LCAudioSeparate` | Demucs stems: Bass, Drums, Other, Vocals. |
 | LC Audio EQ 3-Band 🎛️ | `LCAudioEqualizer3Band` | Low shelf, mid peak, high shelf. |
 | LC Audio Volume 🔊 | `LCAudioVolume` | Gain 0–4, soft clip. |
+| LC Audio Speed ⏩ | `LCAudioSpeed` | Faster or slower (0.5x to 2x), same pitch. |
+| LC Audio Trim ✂️ | `LCAudioTrim` | Trims silence at the start and end, or shortens every long pause. Faded cuts, no clicks. |
+| LC Audio Join 🔗 | `LCAudioJoin` | Up to six clips with a gap or a crossfade, plus where each one lands. |
+| LC Audio Mix 🎛️ | `LCAudioMix` | Speech, sound effects, music and two extra tracks: levels, start times, music ducking, loudness target, limiter. |
+| LC Audio Split 🎚️ | `LCAudioSplit` | A soundtrack into speech, sound effects and music that add back up to the input. |
+| LC Audio Leveler 📏 | `LCAudioLeveler` | Compressor, loudness target (LUFS) and peak limiter for voices and finished mixes. |
+| LC Audio Space 🏛️ | `LCAudioSpace` | Room reverb and device sounds (phone, radio, walkie-talkie, megaphone) for dry voices. |
+| LC Audio Beats 🥁 | `LCAudioBeats` | BPM, beat and onset times in seconds and video frames, plus a loudness envelope for audio-reactive edits. |
+| LC Audio to MIDI 🎹 | `LCAudioToMidi` | One melody line to MIDI notes, saved as a .mid file. |
 | LC Foley 🔊 | `LCFoley` | Sound effects in sync with a video (frames + fps), or from a prompt alone. MMAudio, 44.1 kHz. Model files (about 5.6 GB) download to `models/mmaudio` on first use (fp16 safetensors from the Kijai/MMAudio_safetensors Hugging Face repo, so files already there are reused). Nothing to pip install. About 6 GB VRAM; under about 7.5 GB free it loads one model at a time (about 3 GB, same result). With **free_after_pass** on in LC Dual Model Optimizer (LC123), it lets go of MMAudio after the sound to save RAM. |
+| LC H3 Ultimate Upscale (BETA) 🔭 | `LCH3UltimateUpscale` | The MMH3 Ultimate Upscale in one node for a normal MiniMax H3 workflow: H3 latent upscaler plus a light tiled H3 pass. |
+| LC H3 Upscale (BETA) 🔭 | `LCH3Upscale` | Upscales one long-video segment per run from its saved latent, once the cut is final. |
 
 ---
 
@@ -86,6 +98,7 @@ No **civitai_air** on the pipe. Paste AIR on **Save Video Metadata**.
 Path in (a full path, or one inside ComfyUI's output or input folder): every frame at the file's own size, its sound and its frame rate out. Nothing to set: no resizing, frame skipping or trimming. Frames stream in through ffmpeg with a progress bar, and Cancel stops it. Wire LC H3 Make's video straight in.
 
 - 📂 **choose video to upload**: opens your computer's file browser, like ComfyUI's own load nodes. The video is copied into the input folder and loaded from there. Dropping a video file on the node does the same. A pasted path loads in place (no copy).
+- **audio_only**: the whole soundtrack and just the middle frame, for pulling a voice out of a video (a few MB of RAM in place of about 24 GB on a 26 s 1696 x 928 clip).
 
 ## Preview Video 📺
 
@@ -124,6 +137,16 @@ Shows a progress bar per tile (also on the MiniMax Video VAE, which tiles itself
 
 ---
 
+## LC Tiny VAE (Down)loader
+
+The tiny VAE for live previews: **taeh3** (MiniMax H3), **taehv** (HunyuanVideo) or **taeltx_2** (LTX 2). Use it in place of a core **Load VAE** set to taeh3.
+
+- Looks in `models/vae` and `models/vae_approx`.
+- Missing: downloads it to `models/vae_approx` (about 23 MB) from madebyollin/taehv, with a toast. Stop cancels it.
+- ✋ **Wrong file with the right name** (the 2D preview copy, a renamed or cut download): a "Wrong VAE" toast names it, it's kept as `.wrong` and the right one downloads. Core's loader only says "VAE is invalid: None" here.
+
+---
+
 ## Load Audio 📂
 
 **Load audio** uploads into Comfy `input/` like stock Load Audio.
@@ -140,30 +163,19 @@ What LC Save Audio made shows in the list too, marked `[output]`. So do the pack
 
 Make a voice, give it feelings, and have a cast read a script. Everything is built in: no other packs.
 
-Example workflows: `LC Voice Studio V1.2` (IndexTTS-2) and `LC Voice Studio V2.1.1 (Minimax)` (MiniMax H3), both with a guided tour.
+Example workflow: `LC Voice Studio V2.1.1 (Minimax)` (MiniMax H3), with a guided tour.
 
 ### 🛑🚫✋ Read first
 
-- The models download on first use: IndexTTS-2 for LC Dialogue (about 8 GB), Maya1 for LC Voice Design, Whisper for **check** and LC Transcribe.
-- Voices live in `models/voices`. 9 voices come with the pack: Ashley, Bob, Brett, Elderly Woman, Jack, Mei, Narrator (Female), Narrator (Male) and Tara. Saved emotions are small files of their own, no audio:
+- The voice nodes run on MiniMax H3. Whisper (LC Transcribe) and ChatterBox (LC Voice Changer) download on first use.
+- Voices live in `models/voices`. 9 voices come with the pack: Ashley, Bob, Brett, Elderly Woman, Jack, Mei, Narrator (Female), Narrator (Male) and Tara:
 
 ```
 ComfyUI/
-├── models/
-│   └── voices/
-│       └── Alita.wav           ← a speaker
-└── user/
-    └── LC_AV/
-        └── emotions/
-            └── bitter.json     ← a saved emotion
+└── models/
+    └── voices/
+        └── Alita.wav           ← a speaker
 ```
-
-**LC Voice Design 🎙️ (BETA)**
-- Maya1 makes a voice from the words it was trained on: **sex, age, accent, pitch, timbre, tone, intensity, pacing**. Anything else makes it babble, so those are dropdowns.
-- **preset**: 8 tested voices (F_American_20yo, M_British_30yo, etc.). Hover it for what each one is. Custom uses the dropdowns.
-- **script**: what the voice reads (Range, Storyteller, Argument, Good news). Custom reads the box.
-- Each seed is a different person for the same picks.
-- **check** listens to each take (Whisper) and tries the next seed when Maya babbles or reads the description out loud (up to 4 takes).
 
 **LC Voice Shaper 🦜 (BETA)**
 - Pitch and voice size move on their own, so deeper sounds like a bigger person, not a slowed tape.
@@ -171,20 +183,10 @@ ComfyUI/
 - **tremble** and **breathiness** are what make a voice old. 0.3 to 0.5 each. Breathiness gets hissy past about 0.6.
 
 **LC Save Audio 💽**
-- Wire **voice_name** in and it also saves the voice as `models/voices/<voice_name>.wav`, a speaker for LC Dialogue.
-
-**LC Emotion Editor 🎨**
-- Build a feeling (valence / arousal pad plus named emotions) and save it by name. The test voice is only there so you can hear it.
-- `bitter` works for every speaker. `Haley bitter` is Haley's own and wins over `bitter` for her.
-- ⚠️ Feed it about 30 seconds of a lively voice. A short flat clip gives very little difference.
+- Wire **voice_name** in and it also saves the voice as `models/voices/<voice_name>.wav`, a speaker for LC H3 Dialogue and LC H3 Voice Design.
 
 **LC Load Voice 🎙️**
-- One speaker per node; **voice_name** is the name the script uses. Chain several for the whole cast on one wire. Works for LC Dialogue and LC H3 Dialogue.
-
-**LC Dialogue 🗣️**
-- IndexTTS-2 speaks the script: a voice and an emotion mix per line.
-- **takes**: **one per line** (default) speaks each line in one take with its first emotion. The feeling comes through clearer and H3 Audio Sync gets no seams to jump on. **split at tags** lets an emotion tag change the feeling mid-line, one take per piece.
-- Edit one line and only that line renders again. 💡 Keep the seed on **fixed** or every line renders again.
+- One speaker per node; **voice_name** is the name the script uses. Chain several for the whole cast on one wire. Feeds LC H3 Dialogue.
 
 **LC H3 Voice Design 🎙️ (BETA)**
 - Designs a voice with MiniMax H3 from **sex, age** (10 to 80), **language** (15), **accent** and **texture**. The picture is thrown away; the sound is the voice.
@@ -206,53 +208,19 @@ ComfyUI/
 - **passes**: each one runs the result through again, closer to the target. Past 3 it starts to smear.
 - The model (about 1 GB) downloads to `models/TTS/chatterbox/English` on first use; a copy from TTS-Audio-Suite is reused.
 
-**LC Voice Match 🔍** / **LC Voice Clean 🧽**
-- Match: how alike two voices are (1.0 = the same voice). Clean: noise reduction, de-esser and gate.
+**LC Voice Clean 🧽**
+- Noise reduction, de-esser and gate.
 
-### 💡 Writing a Voice Design script
+---
 
-- Pick a **script**, or write your own on **Custom**. About 30 seconds.
-- A feeling tag every sentence or two: `<laugh>` `<sigh>` `<angry>` `<whisper>` `<gasp>` `<excited>` `<cry>` `<giggle>` `<chuckle>`.
-- Every clone of the voice inherits the range of this one take. No tags = a flat voice, and everything made from it stays flat (the info line warns you).
-- Leave `<scream>` out. It cracks.
-- Start from a **preset**, then change one dropdown at a time. **tone** energetic gives the most range.
+## Deprecated: the old voice nodes 🗄️
 
-### 💡 Writing a Dialogue script
+The MiniMax H3 voice nodes (**LC H3 Voice Design**, **LC H3 Dialogue**) replaced these. They are hidden from the node search; a saved workflow that uses them still opens and runs.
 
-```
-[Alice|angry:0.6,sad:0.3] You're late again. I made dinner hours ago.
-[Bob|sad:0.4,arousal:-0.5] I know. [pause:400ms] I know. The meeting ran over.
-[Alice|sad] I'm fine. [angry:0.9] I said I'm fine!
-```
-
-- One line per turn: `[Speaker|emotion:weight] text`. Emotions: happy, angry, sad, afraid, disgusted, melancholic, surprised, calm.
-    - The weights are shares of the mix: IndexTTS-2 holds the whole mix at 0.8 or less, so `sad:0.5,angry:0.3` and `sad:1,angry:0.6` sound the same.
-- `valence` (unpleasant to pleasant) and `arousal` (calm to energetic) go from -1 to 1.
-- `[angry:0.9]` inside a line switches the feeling from that word on with **takes** = **split at tags**. On **one per line** the line keeps its first emotion: give the new feeling its own line. `[neutral]` clears it.
-- `[pause:600ms]` for a beat (on **one per line** it becomes a spoken "..."), `rate:slow` / `rate:fast`. Commas, periods and question marks do the timing too.
-- `[Haley|bitter]` uses a saved emotion from LC Emotion Editor.
-- Lines starting with `#` are skipped (handy for notes to yourself).
-
-**Emotions 🎭**
-
-| Tag | Sounds like | Also accepts |
-|---|---|---|
-| `happy` | bright, smiling | joy |
-| `angry` | sharp, pushed | anger, mad |
-| `sad` | heavy, low | sadness |
-| `afraid` | tight, shaky | fear, scared, fearful |
-| `disgusted` | sneering, contempt | disgust |
-| `melancholic` | tired, wistful | tired |
-| `surprised` | lifted, sudden | surprise |
-| `calm` | relaxed, even | relaxed |
-
-Saved feelings that come with the pack (LC Emotion Editor): bitter, bored, excited, furious, heartbroken, nervous, sarcastic, smug, tender, terrified. A saved name wins over a built-in one.
-
-**Strength limits ⚠️**
-- Each emotion: 0 to 1.2. Anything higher is cut to 1.2.
-- `strength:0.5` scales the whole line's mix (same 1.2 ceiling per emotion).
-- `valence` / `arousal`: -1 to 1.
-- `rate`: 0 to 4 (0.8x to 1.2x speed), or slow / normal / fast.
+- **LC Voice Design (deprecated) 🎙️** (Maya1)
+- **LC Dialogue (deprecated) 🗣️** + **LC IndexTTS Engine (deprecated) 🗣️** (IndexTTS-2)
+- **LC Emotion Editor (deprecated) 🎨**
+- **LC Voice Match (deprecated) 🔍**
 
 ---
 
@@ -329,7 +297,6 @@ LC Showrunner Library/
 - Makes an H3 video perform YOUR track (a song, a line of dialogue) instead of sound the model invents. Put it between the latent and the sampler.
 - Your recording is locked into the sound half, so the model only decides the picture that fits it, mouth included.
 - ⚠️ **Use FL2VA with a start frame.** On **REF2VA** the picture jumps (people pop to a new spot, hands drop, the background shifts) just before a new voice take or a new speaker. FL2VA with a start frame stayed clean on the same tracks.
-    - 💡 Leave **LC Dialogue**'s **takes** on **one per line**: fewer seams to jump on, and clearer feeling.
 - 💡 Wire the H3 **positive** conditioning through it too: the track is also handed to H3 as a clean guide.
 - ✋ **Put each line in the prompt with its time:** `At 0 seconds she says, "Hello there."` H3 moves the mouth when the prompt says the words are spoken, not when it hears them. Without the time she talks over the silence instead.
 - **start_seconds** picks where in the track the clip starts. A track shorter than the clip is filled with **silence** or **loop**ed.

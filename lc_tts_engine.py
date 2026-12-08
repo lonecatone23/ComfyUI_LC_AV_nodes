@@ -143,6 +143,7 @@ class LCIndexTTSEngine:
     RETURN_NAMES = ("engine",)
     FUNCTION = "load"
     CATEGORY = "LC AV/voice"
+    DEPRECATED = True  # replaced by the MiniMax H3 voice nodes: hidden from search, saved workflows still load and run
     DESCRIPTION = ("IndexTTS-2 speech for LC Dialogue: clones each speaker from a short clip and mixes its 8 emotions "
                    "(happy, angry, sad, afraid, disgusted, melancholic, surprised, calm) per line. Built in: the "
                    "model (about 8 GB with its helpers) downloads to models/IndexTTS-2 on first use.")
@@ -153,4 +154,4 @@ class LCIndexTTSEngine:
 
 
 NODE_CLASS_MAPPINGS = {"LCIndexTTSEngine": LCIndexTTSEngine}
-NODE_DISPLAY_NAME_MAPPINGS = {"LCIndexTTSEngine": "LC IndexTTS Engine 🗣️"}
+NODE_DISPLAY_NAME_MAPPINGS = {"LCIndexTTSEngine": "LC IndexTTS Engine 🗣️ (deprecated)"}

@@ -300,6 +300,7 @@ class LCDialogue:
     RETURN_NAMES = ("audio", "timings", "info", "transcript")
     FUNCTION = "speak"
     CATEGORY = "LC AV/voice"
+    DEPRECATED = True  # replaced by the MiniMax H3 voice nodes: hidden from search, saved workflows still load and run
     DESCRIPTION = ("Speaks a script: a voice per speaker (models/voices/<name>.wav), an emotion mix per line, and "
                    "one take per line (or emotion changes mid-line with takes = split at tags). transcript = who says what, when; timings = the same as JSON.")
 
@@ -406,4 +407,4 @@ class LCDialogue:
 
 
 NODE_CLASS_MAPPINGS = {"LCDialogue": LCDialogue}
-NODE_DISPLAY_NAME_MAPPINGS = {"LCDialogue": "LC Dialogue 🗣️"}
+NODE_DISPLAY_NAME_MAPPINGS = {"LCDialogue": "LC Dialogue 🗣️ (deprecated)"}

@@ -1694,5 +1694,18 @@
         "tooltip": "描き直しのサンプリングステップ数（strength から 0 まで）。多いほど新しいディテールが増え、サンプリング部分の時間も増えます。"
       }
     }
+  },
+  "LCTinyVAELoader": {
+    "description": "小さな動画 VAE（taeh3、taehv、taeltx_2）を models/vae または models/vae_approx から読み込みます。ファイルがない、または違うファイルなら、先に正しいものをダウンロードし、トーストで知らせます。",
+    "inputs": {
+      "vae_name": {
+        "tooltip": "ライブプレビューと高速デコード用の小さな VAE：taeh3 = MiniMax H3、taehv = HunyuanVideo、taeltx_2 = LTX 2。models/vae と models/vae_approx を探し、なければ vae_approx にダウンロードします（約 23 MB）。同じ名前の違うファイルは .wrong として残し、置き換えます。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "小さな VAE。"
+      }
+    }
   }
 }

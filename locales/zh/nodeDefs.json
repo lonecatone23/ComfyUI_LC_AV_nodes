@@ -1694,5 +1694,18 @@
         "tooltip": "重画的采样步数（从 strength 降到 0）。步数越多，新细节越多；采样部分的时间也随之增加。"
       }
     }
+  },
+  "LCTinyVAELoader": {
+    "description": "从 models/vae 或 models/vae_approx 加载小型视频 VAE（taeh3、taehv、taeltx_2）。文件缺失或不对：先下载正确的文件，并弹出提示。",
+    "inputs": {
+      "vae_name": {
+        "tooltip": "用于实时预览和快速解码的小型 VAE：taeh3 = MiniMax H3，taehv = HunyuanVideo，taeltx_2 = LTX 2。会在 models/vae 和 models/vae_approx 中查找；缺失时下载到 vae_approx（约 23 MB）。同名但不对的文件会保留为 .wrong 并被替换。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "小型 VAE。"
+      }
+    }
   }
 }
