@@ -97,7 +97,7 @@ class LCH3Make:
         return float("nan")  # the next shot depends on what is saved on disk, never on the inputs alone
 
     def make_shot(self, plan, pipe, make, index, crf, refs=None, redo_after="this + the CONTINUE ones after it", refs_on="cuts only",
-                  hold_scene=True, memory="clip", memory_gap=5.0, color_match=0.0, carry_on_line=True,
+                  hold_scene=True, memory="clip", memory_gap=5.0, color_match=0.5, carry_on_line=True,
                   prompt_format="sections (H3 trained)", prompt=None, extra_pnginfo=None):
         p = pipe if isinstance(pipe, dict) else {}
         need = {"fl2va_model": "the H3 model", "fl2va_clip": "the H3 text encoder", "video_vae": "the video VAE", "audio_vae": "the audio VAE"}

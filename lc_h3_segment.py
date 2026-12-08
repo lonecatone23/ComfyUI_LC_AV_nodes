@@ -409,6 +409,53 @@ def _color_match(frames: torch.Tensor, ref: torch.Tensor, strength: float) -> to
     return (frames + (matched - frames) * strength).clamp(0, 1)
 
 
+CARRY_LUMA = 6 / 255  # color carry caps per segment: brightness (6 codes), color cast (4 codes), saturation (6 %)
+CARRY_CAST = 4 / 255
+CARRY_SAT = 0.06
+
+
+def _color_carry(kf: dict, vae, ref: torch.Tensor | None, strength: float) -> str:
+    """Color carry for a tail sliced from the saved latent (that path never went through pixels, so color_match had
+    nothing to work on). Decode the carried frames once, pull brightness / cast / saturation a little toward the start
+    of the scene (capped), encode the corrected AND the plain frames and add only the difference to the latent: the
+    VAE round trip's own error cancels out. The difference is smoothed (it's a global change) and eases in over the
+    carried frames, so the old ending still blends in and the full pull lands where the new frames start. -> note or ''."""
+    if strength <= 0 or ref is None or ref.numel() == 0:
+        return ""
+    lat = kf["latent"]
+    try:
+        px = vae.decode(lat)
+        if px.ndim == 5:
+            px = px.reshape(-1, *px.shape[-3:])
+        px = px.float().clamp(0, 1).cpu()
+        ref = ref.float().cpu()
+        w = torch.tensor([0.2126, 0.7152, 0.0722])
+        y, yr = (px * w).sum(-1, keepdim=True), (ref * w).sum(-1, keepdim=True)
+        ch, chr_ = px - y, ref - yr
+        d_y = float(((yr.mean() - y.mean()) * strength).clamp(-CARRY_LUMA, CARRY_LUMA))
+        d_c = ((chr_.mean(dim=(0, 1, 2)) - ch.mean(dim=(0, 1, 2))) * strength).clamp(-CARRY_CAST, CARRY_CAST)
+        sat, sat_r = ch.abs().mean() + 1e-4, chr_.abs().mean() + 1e-4
+        k_s = 1 + float(((sat_r / sat - 1) * strength).clamp(-CARRY_SAT, CARRY_SAT))
+        fixed = (y + d_y + ch * k_s + d_c).clamp(0, 1)
+        e_fix, e_raw = vae.encode(fixed), vae.encode(px)
+        if e_fix.shape != lat.shape:
+            print(f"[LC H3] color carry: re-encoded shape {tuple(e_fix.shape)} != tail {tuple(lat.shape)}, skipped")
+            return ""
+        delta = (e_fix - e_raw).float()
+        b, c, t, hh, ww = delta.shape
+        delta = torch.nn.functional.avg_pool2d(delta.permute(0, 2, 1, 3, 4).reshape(b * t, c, hh, ww), 3, 1, 1,
+                                               count_include_pad=False).reshape(b, t, c, hh, ww).permute(0, 2, 1, 3, 4)
+        x = torch.linspace(0, 1, t, device=delta.device) if t > 1 else torch.ones(1, device=delta.device)
+        ease = (x * x * (3 - 2 * x)).view(1, 1, t, 1, 1)
+        kf["latent"] = (lat.float() + delta.to(lat.device) * ease.to(lat.device)).contiguous()
+    except Exception as e:  # never let the drift guard break a segment
+        print(f"[LC H3] color carry skipped: {e}")
+        return ""
+    note = f"color carry {strength:g}: brightness {d_y * 255:+.1f}, cast {', '.join(f'{v * 255:+.1f}' for v in d_c.tolist())}, saturation {(k_s - 1) * 100:+.1f}%"
+    print(f"[LC H3] {note}")
+    return note
+
+
 JOIN_SMOOTH_AFTER = 12  # new frames after a CONTINUE join that the brightness smoothing reaches into (0.5 s)
 JOIN_SMOOTH_BEFORE = 6  # and frames of the previous segment before its crossfade
 
@@ -486,6 +533,8 @@ def _scene_start(plan: dict, i: int, folder: str = "") -> int:
     while k > 1 and not is_cut(k):
         k -= 1
     return k
+
+
 
 
 def _look(frames_u8: np.ndarray) -> dict:
@@ -1503,7 +1552,7 @@ class LCH3Segment:
                 "height": ("INT", {"default": 544, "min": 256, "max": 2048, "step": 32}),
                 "seed": ("INT", {"default": 8675309, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "control_after_generate": True, "tooltip": "Passed through to your sampler and saved with the segment. Change it to redo a segment."}),
                 "carry_on_line": ("BOOLEAN", {"default": True, "tooltip": "CONTINUE segments: adds a line telling H3 the opening is the previous moment carrying straight on."}),
-                "color_match": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Pulls the carried frames' color toward the start of this scene (the last CUT) to fight drift. 0 = off. Turn it on (0.2 to 0.4) when Make's info flags a scene drifting."}),
+                "color_match": ("FLOAT", {"default": 0.5, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Keeps the color steady across the joins of one continuous scene: the carried frames are pulled a little toward the start of the scene (the last CUT). 0.5 smooths the color jumps at the joins; raise it when Make's info flags a scene drifting. 0 = off."}),
                 "memory": (["clip", "on", "off"], {"default": "clip", "tooltip": "Keeps the cast the same. clip: about 1 s of segment 1 (picture and sound) goes in as a video reference so faces, hair, clothes and voices stay the same, on a CUT written into the story, and as a gentle nudge on any CONTINUE that starts with no clear face (or after a segment whose face drifted). on: a still portrait from segment 1 (or memory_image). off: the style text alone."}),
                 "memory_gap": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 30.0, "step": 0.5, "tooltip": "Seconds of empty time H3 sees between the memory and the start of the cut. Without a gap H3 treats the memory as the moment just before the cut and opens on its pose. 5 s worked in tests. 0 = stock H3."}),
             },
@@ -1849,6 +1898,7 @@ class LCH3Segment:
             at = _line_time(action, a.get("text", ""))
             latent = _lock_line(latent, audio_vae, a["audio"], at)
             locked.append(f"{a['name']} at {at:g} s")
+        carry = ""
         if cont:
             tail_mp4 = _seg_path(folder, i - 1, "_tail.mp4")
             tail_wav = _seg_path(folder, i - 1, "_tail.wav")
@@ -1856,10 +1906,14 @@ class LCH3Segment:
                 raise ValueError(f"[LC H3] Segment {i} continues segment {i - 1}, which isn't saved yet. Make segment {i - 1} first.")
             lat_path = _seg_path(folder, i - 1, "_latent.safetensors")
             kf = _latent_tail(lat_path, ovl_frames, width, height)
+            if kf is not None and color_match > 0:  # 🎨 color carry: the latent tail's own drift guard
+                ref_path = _seg_path(folder, _scene_start(plan, i - 1, folder), "_tail.mp4")
+                if os.path.exists(ref_path) and os.path.abspath(ref_path) != os.path.abspath(tail_mp4):
+                    carry = _color_carry(kf, vae, _read_mp4_frames(ref_path, width, height), color_match)
             if kf is None:
                 tail = _read_mp4_frames(tail_mp4, width, height)[:ovl_frames]
                 ref_path = _seg_path(folder, _scene_start(plan, i - 1, folder), "_tail.mp4")
-                ref = _read_mp4_frames(ref_path, width, height) if color_match > 0 and os.path.exists(ref_path) else None
+                ref = None if os.path.abspath(ref_path) == os.path.abspath(tail_mp4) else _read_mp4_frames(ref_path, width, height) if color_match > 0 and os.path.exists(ref_path) else None
                 tail = _color_match(tail, ref, color_match)
                 kf = {"resolved_frame_index": 0, "latent": vae.encode(tail)}
                 if os.path.exists(tail_wav):
@@ -1944,7 +1998,7 @@ class LCH3Segment:
                 + (" | refs: " + ", ".join([f"<Picture {p['n']}> {p['name'] or p['role']}" for p in shot_refs["pictures"]]
                                           + [f"<Audio {x['n']}> {x['name']} ({x['role']})" for x in shot_refs.get("audios", [])]) if shot_refs else "")
                 + (" | line locked: " + ", ".join(locked) if locked else "")
-                + (f" | repair: {repair[1]}" if repair else ""))
+                + (f" | repair: {repair[1]}" if repair else "") + (f" | {carry}" if carry else ""))
         n_pics = len((shot_refs or {}).get("pictures", []))
         if n_pics > SHOT_PICTURES_OK:
             info += (f" | ⚠️ {n_pics} pictures in one shot: heavy on VRAM, and H3 starts mixing them up. Fewer, named "
@@ -2503,7 +2557,7 @@ class LCH3Assemble:
                           "brightness": round(b["L"] - a["L"], 2), "flag": flag})
             drift_lines.append(f"segment {s['index']} vs {k}: color shift {de:.1f}"
                                + (f" (warmer +{warm:.1f})" if warm > 2 else f" (cooler {warm:.1f})" if warm < -2 else "")
-                               + ("  ⚠️ drifting: try color_match 0.3 on the next segment" if flag else ""))
+                               + ("  ⚠️ drifting: raise color_match on the next segment" if flag else ""))
         # face check: how much each segment's face matches segment 1's
         faces, face_lines = [], []
         for s in segs:

@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.4 · **55 nodes**
+* **Version:** 0.7.5 · **56 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -140,7 +140,7 @@ What LC Save Audio made shows in the list too, marked `[output]`. So do the pack
 
 Make a voice, give it feelings, and have a cast read a script. Everything is built in: no other packs.
 
-Example workflows: `LC Voice Studio V1.2` (IndexTTS-2) and `LC Voice Studio V2.0 (Minimax)` (MiniMax H3), both with a guided tour.
+Example workflows: `LC Voice Studio V1.2` (IndexTTS-2) and `LC Voice Studio V2.1.1 (Minimax)` (MiniMax H3), both with a guided tour.
 
 ### 🛑🚫✋ Read first
 
@@ -319,7 +319,7 @@ LC Showrunner Library/
 - **refs_on**: **cuts only** (default) gives the smoothest joins. A keep-rolling shot carries on from the frames before it, and a fresh reference pulls it away.
 - **hold_scene** (on): the first wide shot of a place becomes its layout, so later shots there keep who sits where.
 - **memory**: **clip** (default) feeds about 1 s of the first shot back on every cut so faces, clothes and voices stay put. **memory_gap** 5 s stops the cut from opening on that clip's pose.
-- **color_match**: 0 = off. 0.2 to 0.4 when **info** flags a scene drifting warmer or cooler.
+- **color_match**: 0.5 (default) evens out the color jumps at the joins of a continuous scene. Raise it when **info** flags a scene drifting warmer or cooler. 0 = off.
 - **crf** 16 is close to lossless.
 - **info** reports the face match per shot (0.55 and up = same person, under 0.40 = someone else, redo it) and how smooth each join is, picture and sound (a level or room-tone jump, a silent hole after the join).
 - A shot's 🎛 LoRAs go on a copy of the model for that shot only; the next cut starts from the pipe's model again.
@@ -355,6 +355,17 @@ LC Showrunner Library/
 - **max_resolution**: the highest resolution the new part renders at (long side). Join scales it back to your clip's size.
 - 💡 Bright, even light (sky, white walls) shows a slight darkening first. **LC Color Match** at 1.0 (reference = your clip) clears it.
 - Example workflow: `Simple H3 Extend V1.0` (with a guided tour).
+
+**LC H3 Face Pass (BETA) 🙂**
+- ⚠️ **Experimental.** It does one job: small, far faces that garble when they talk (medium and wide shots).
+- Finds each face, re-draws it at close-up size with H3 and pastes it back. Wire the shot's **audio** and the lips stay on the words.
+- It cannot invent what isn't there. A soft or bad face comes back about the same.
+- Only faces from **min_face_px** to **max_face_px** (80 to 220) and under **max_face_pct** of the frame (20%) are touched. Close-ups are left alone: the re-draw reddens the skin.
+- Use it on the raw shot, before **LC Relay VSR Upscale**.
+- **strength** 0.60 pulls the softness out and keeps the person. Higher starts changing who it is.
+- **color_lock** (on) matches the new face's skin color to the original, frame by frame.
+- **redraw_size**: **auto** is fine for small faces. Faces over ~100 px need **896x1120** to gain detail (about 2.5 to 3x the time).
+- ⚠️ About a minute per face per shot on a 5090 (**max_faces** 2). Save it for the shots that need it.
 
 **LC Frame Interpolate 🎞️**
 - Smooth motion with RIFE 4.26: makes the in-between frames so a 24 fps clip plays at 48, 60, or any rate (not just 2x). Each new frame lands at its real moment in time.

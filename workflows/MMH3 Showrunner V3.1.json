@@ -2876,7 +2876,7 @@
         true,
         "clip",
         5,
-        0,
+        0.5,
         true,
         "sections (H3 trained)"
       ],
