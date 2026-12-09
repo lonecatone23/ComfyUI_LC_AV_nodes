@@ -1,4 +1,4 @@
-"""LC Tiny VAE (Down)loader: the tiny video VAE for live previews / fast decodes, fetched on first use.
+"""(Down)load Tiny VAE (taeh3): the MiniMax H3 tiny VAE for live previews, fetched on first use.
 
 Looks in models/vae and models/vae_approx. Found and right: loads it. Missing: downloads it to vae_approx (LC toast +
 Stop). Found but the wrong file (a renamed copy, the 2D preview version, a cut download): a "Wrong VAE" toast names it,
@@ -18,8 +18,6 @@ BASE = "https://github.com/madebyollin/taehv/raw/main/safetensors/"
 # name -> (bytes, what it is for). Only tiny VAEs ComfyUI's own VAE code reads.
 TINY_VAES = {
     "taeh3.safetensors": (22709752, "MiniMax H3"),
-    "taehv.safetensors": (22642902, "HunyuanVideo"),
-    "taeltx_2.safetensors": (23531296, "LTX 2"),
 }
 FOLDERS = ("vae_approx", "vae")
 
@@ -83,8 +81,8 @@ class LCTinyVAELoader:
         return {"required": {
             "vae_name": (list(TINY_VAES), {
                 "default": "taeh3.safetensors",
-                "tooltip": "Tiny VAE for live previews and fast decodes: taeh3 = MiniMax H3, taehv = HunyuanVideo, "
-                           "taeltx_2 = LTX 2. Looks in models/vae and models/vae_approx; missing = downloads to "
+                "tooltip": "taeh3, the MiniMax H3 tiny VAE for live previews. "
+                           "Looks in models/vae and models/vae_approx; missing = downloads to "
                            "vae_approx (about 23 MB). A wrong file with the same name is kept as .wrong and replaced."}),
         }}
 
@@ -92,7 +90,7 @@ class LCTinyVAELoader:
     RETURN_NAMES = ("vae",)
     FUNCTION = "load"
     CATEGORY = "LC AV/io"
-    DESCRIPTION = ("Loads a tiny video VAE (taeh3, taehv, taeltx_2) from models/vae or models/vae_approx. "
+    DESCRIPTION = ("Loads taeh3 (the MiniMax H3 tiny VAE for live previews) from models/vae or models/vae_approx. "
                    "Missing or wrong file: downloads the right one first, with a toast.")
 
     def load(self, vae_name):
@@ -108,4 +106,4 @@ class LCTinyVAELoader:
 
 
 NODE_CLASS_MAPPINGS = {"LCTinyVAELoader": LCTinyVAELoader}
-NODE_DISPLAY_NAME_MAPPINGS = {"LCTinyVAELoader": "LC Tiny VAE (Down)loader"}
+NODE_DISPLAY_NAME_MAPPINGS = {"LCTinyVAELoader": "(Down)load Tiny VAE (taeh3)"}

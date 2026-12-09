@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.6 · **52 nodes**
+* **Version:** 0.7.7 · **52 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -50,7 +50,7 @@ Optional example graph: `workflows/LC_AV Node Examples.json`
 | LC Save Video Metadata 🏷️ | `LCSaveVideoMetadata` | `LC_SAVE_META` + A1111 `parameters`. Works with Save Video or LC123 Save Image. |
 | LC Final Frame 🖼️ | `LCFinalFrame` | Last frame of an IMAGE batch. |
 | LC VAE Decode 🧩 | `LCVaeDecode` | Boolean wrapper: core `VAEDecode` or core `VAEDecodeTiled`. |
-| LC Tiny VAE (Down)loader | `LCTinyVAELoader` | taeh3, taehv or taeltx_2 (tiny live-preview VAEs) from `models/vae` or `models/vae_approx`. Missing = downloads it. A wrong file with the same name gets a "Wrong VAE" toast, is kept as `.wrong` and replaced. |
+| (Down)load Tiny VAE (taeh3) | `LCTinyVAELoader` | taeh3 (the MiniMax H3 tiny live-preview VAE) from `models/vae` or `models/vae_approx`. Missing = downloads it. A wrong file with the same name gets a "Wrong VAE" toast, is kept as `.wrong` and replaced. |
 | LC Get Latent Size 📐 | `LCGetLatentSize` | Pixel width / height, batch, frames. Optional VAE for compression. |
 | LC Load Audio 📂 | `LCLoadAudio` | Load from input. `start_time` / `end_time` cut, preview / pause, timeline handles. **transcript** out: the .txt / .srt LC Save Audio saved next to the clip, cut to match. |
 | LC Audio Duration ⏱️ | `LCAudioDuration` | Seconds int + float (and minutes). |
@@ -137,9 +137,9 @@ Shows a progress bar per tile (also on the MiniMax Video VAE, which tiles itself
 
 ---
 
-## LC Tiny VAE (Down)loader
+## (Down)load Tiny VAE (taeh3)
 
-The tiny VAE for live previews: **taeh3** (MiniMax H3), **taehv** (HunyuanVideo) or **taeltx_2** (LTX 2). Use it in place of a core **Load VAE** set to taeh3.
+**taeh3**, the MiniMax H3 tiny VAE for live previews. Use it in place of a core **Load VAE** set to taeh3.
 
 - Looks in `models/vae` and `models/vae_approx`.
 - Missing: downloads it to `models/vae_approx` (about 23 MB) from madebyollin/taehv, with a toast. Stop cancels it.

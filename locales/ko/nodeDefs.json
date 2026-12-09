@@ -1696,10 +1696,10 @@
     }
   },
   "LCTinyVAELoader": {
-    "description": "작은 비디오 VAE(taeh3, taehv, taeltx_2)를 models/vae 또는 models/vae_approx에서 불러옵니다. 파일이 없거나 잘못된 파일이면 먼저 올바른 파일을 내려받고 토스트로 알립니다.",
+    "description": "taeh3 (MiniMax H3 실시간 미리보기용 작은 VAE)를 models/vae 또는 models/vae_approx에서 불러옵니다. 파일이 없거나 잘못된 파일이면 먼저 올바른 파일을 내려받고 토스트로 알립니다.",
     "inputs": {
       "vae_name": {
-        "tooltip": "실시간 미리보기와 빠른 디코딩용 작은 VAE: taeh3 = MiniMax H3, taehv = HunyuanVideo, taeltx_2 = LTX 2. models/vae와 models/vae_approx에서 찾고, 없으면 vae_approx에 내려받습니다 (약 23 MB). 이름은 같지만 잘못된 파일은 .wrong으로 남기고 교체합니다."
+        "tooltip": "taeh3, MiniMax H3 실시간 미리보기용 작은 VAE. models/vae와 models/vae_approx에서 찾고, 없으면 vae_approx에 내려받습니다 (약 23 MB). 이름은 같지만 잘못된 파일은 .wrong으로 남기고 교체합니다."
       }
     },
     "outputs": {
