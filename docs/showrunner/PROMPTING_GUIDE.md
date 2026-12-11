@@ -137,6 +137,7 @@ You never write a prompt by hand. The Story builds each shot's lines (open a sho
 - **Cut** for most shots. It gets the faces, the outfits, the props, the room and the anchor.
 - **Keep rolling** for the same camera a moment later. It carries on from the last 1.6 s of the shot before, so the join is seamless.
     - 🔒 The card locks the framing, place, angle, outfits and start frame to the shot it rolls from. H3 can't carry on into a new framing: asked to, it cuts by itself to a room it invents.
+    - ✋ **Carry the motion on.** Open the action with whatever is happening at the end of the shot before: "She continues to drink her wine." Anything that contradicts it moves the camera right at the join and warps the seam.
     - **People can walk in.** Change **who it's on** or name them in the action: they get their face and outfit pictures.
     - 💡 To get closer without a cut, keep rolling with **slow push-in**.
 
@@ -210,6 +211,7 @@ You never write a prompt by hand. The Story builds each shot's lines (open a sho
 
 - **A stranger's face in a shot:** the person has no headshot, or the action names someone with no card.
 - **The right face, wrong hair (in every shot):** the look doesn't match the headshot. Rewrite the look to describe the picture.
+- **The seam warps on a keep rolling shot:** the action contradicts what was happening at the end of the shot before. Start it by carrying that motion on.
 - **Faces change when people walk into a keep rolling shot:** fixed in LC AV 0.5.17. ↻ the shot.
 - **A close-up turns into the other person halfway:** the action names them. Write "across the table" instead.
 - **A second copy of someone walks in:** the start frame already shows them where the action has them arriving.

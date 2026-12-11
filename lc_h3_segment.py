@@ -735,11 +735,20 @@ def _load_json(path: str):
         return None
 
 
+def _json_plain(o):
+    """numpy scalars / arrays -> plain Python (a numpy bool in the seam report broke the join: 'bool is not JSON serializable')."""
+    if isinstance(o, np.generic):
+        return o.item()
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    raise TypeError(f"Object of type {type(o).__name__} is not JSON serializable")
+
+
 def _save_json(path: str, data, **kw):
     """Write json to a temp file, then swap it in: the Proof Sheet never reads a half-written file."""
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, **kw)
+        json.dump(data, f, default=_json_plain, **kw)
     os.replace(tmp, path)
 
 
@@ -1557,7 +1566,7 @@ class LCH3Segment:
                 "memory_gap": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 30.0, "step": 0.5, "tooltip": "Seconds of empty time H3 sees between the memory and the start of the cut. Without a gap H3 treats the memory as the moment just before the cut and opens on its pose. 5 s worked in tests. 0 = stock H3."}),
             },
             "optional": {
-                "first_frame": ("IMAGE", {"tooltip": "Start image for segment 1 (and for CUT segments when wired)."}),
+                "first_frame": ("IMAGE", {"tooltip": "Start image for segment 1 (and for CUT segments when wired). A different shape than the video is center-cropped to fit."}),
                 "memory_image": ("IMAGE", {"tooltip": "Your own cast picture (a character sheet or a still) to use as the memory instead of segment 1's frame. Used for every segment, segment 1 included."}),
                 "prompt_format": (["sections (H3 trained)", "plain"], {"default": "sections (H3 trained)", "tooltip": "sections: the layout H3 was trained on (description / soundscape / non_diegetic_music: N/A, dialogue as <d>[English] ... </d>, and the reference block for the memory). plain: style + action text."}),
                 "redo_after": (["just this segment", "repair (keep its ending)", "this + the CONTINUE ones after it"], {"default": "this + the CONTINUE ones after it", "tooltip": "When index redoes a segment that is already saved. The old take is always kept in the project's takes folder.\njust this segment: a new ending. The segments after it are kept, but the next one no longer joins (it shows as made from the old ending) until you redo it.\nrepair (keep its ending): its ending is pinned to the old ending, so the segment after it still joins and nothing else changes.\nSeveral bad segments in a row (5 and 6 bad, 7 fine): redo 5 with just this segment, then 6 with repair.\nthis + the CONTINUE ones after it: the segments that carry straight on from this one are set aside too; set index back to 0 and queue to make them again. A CUT after it stays."}),
@@ -1935,7 +1944,7 @@ class LCH3Segment:
             images.append(img)
             keyframes.append({"resolved_frame_index": 0, "latent": vae.encode(img)})
         elif first_frame is not None:
-            img = _resize(first_frame[:1], width, height, "disabled")
+            img = _resize(first_frame[:1], width, height, "center")  # crop like the story start frame (a stretch squeezes the opening)
             images.append(img)
             keyframes.append({"resolved_frame_index": 0, "latent": vae.encode(img)})
         end_frame = shot.get("end_frame")  # storyboard end frame: the segment has to land on this picture
@@ -2519,7 +2528,7 @@ class LCH3Assemble:
             if not win or not around:
                 continue
             ratio = max(win) / max(1e-3, float(np.median(around)))
-            flag = mode == "CONTINUE" and ratio > 1.6
+            flag = bool(mode == "CONTINUE" and ratio > 1.6)
             row = {"segment": i, "mode": mode, "time_s": round(pos / FPS, 2), "jump": round(ratio, 2), "flag": flag}
             if mode == "CONTINUE":
                 lines.append(f"{pos / FPS:6.2f} s  segment {i - 1} -> {i}: {ratio:.2f}x normal motion" + ("  ⚠️ check this join" if flag else ""))
