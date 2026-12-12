@@ -1707,5 +1707,30 @@
         "tooltip": "小型 VAE。"
       }
     }
+  },
+  "LCH3Destutter": {
+    "description": "修复 H3 turbo 的卡顿（每第 4 帧画面停住）：用 RIFE 重画停住的帧，让运动均匀前进。帧数、长度和声音不变；不会跨切镜重画。",
+    "inputs": {
+      "images": {
+        "tooltip": "整段镜头或拼接好的影片，放在补帧之前。"
+      },
+      "mode": {
+        "tooltip": "auto 只在镜头每 4 帧停一次（turbo 卡顿）时修复，均匀的运动保持不动。on 修复找到的每个停住的帧，不管有没有节拍。off 原样输出。"
+      },
+      "model": {
+        "tooltip": "重画停住帧所用的 RIFE 模型。缺少 rife426.pth 时会下载一次（21 MB）。crossfade 改为混合相邻帧（不用模型，较软）。"
+      },
+      "batch_size": {
+        "tooltip": "每次 GPU 运算重画的帧数。越高越快，也越占 VRAM。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "同样的帧，停住的帧已重画。帧数不变，声音保持同步。"
+      },
+      "1": {
+        "tooltip": "逐个镜头说明找到并修复了什么。"
+      }
+    }
   }
 }

@@ -92,6 +92,7 @@ _load("lc_h3_story_write")
 _load("lc_h3_project_io")  # 📦 Export / 📥 Import on LC H3 Story (routes, no node)
 _load("lc_h3_make")
 _load("lc_frame_interpolate")
+_load("lc_h3_destutter")
 
 WEB_DIRECTORY = "./web"
 

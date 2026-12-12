@@ -15,6 +15,7 @@ Registered class IDs:
 * LCFrameInterpolate
 * LCGetLatentSize
 * LCH3AudioSync
+* LCH3Destutter
 * LCH3Make
 * LCH3RefModApply
 * LCH3RefModLoad

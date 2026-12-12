@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.8 · **52 nodes**
+* **Version:** 0.7.9 · **53 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -226,7 +226,7 @@ The MiniMax H3 voice nodes (**LC H3 Voice Design**, **LC H3 Dialogue**) replaced
 
 ## H3 Long Video 🎬
 
-Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the same card that makes 5 s clips. **LC H3 Story 🎬** holds the cast, places and shots. **LC H3 Make 🎥** renders them and joins the movie. Example workflow: `MMH3 Showrunner V3.1` (with a guided tour: **Vision Assistant** → **Tour**).
+Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the same card that makes 5 s clips. **LC H3 Story 🎬** holds the cast, places and shots. **LC H3 Make 🎥** renders them and joins the movie. Example workflow: `MMH3 Showrunner V4.1` (with a guided tour: **Vision Assistant** → **Tour**).
 
 📘 **[User Guide](docs/showrunner/USER_GUIDE.md)**: every part of the workflow, step by step, with screenshots. ✍️ **[Prompting Guide](docs/showrunner/PROMPTING_GUIDE.md)**: how to word looks, outfits, actions and lines.
 
@@ -321,7 +321,7 @@ LC Showrunner Library/
     - 💡 Wire **LC Relay VSR Upscale**'s **relay** into Join and Join's **relay** into **LC Save Video**: the upscale never sits in RAM.
 - **max_resolution**: the highest resolution the new part renders at (long side). Join scales it back to your clip's size.
 - 💡 Bright, even light (sky, white walls) shows a slight darkening first. **LC Color Match** at 1.0 (reference = your clip) clears it.
-- Example workflow: `Simple H3 Extend V1.0` (with a guided tour).
+- Example workflow: `H3 Extend V1.2` (with a guided tour).
 
 **LC H3 Face Pass (BETA) 🙂**
 - ⚠️ **Experimental.** It does one job: small, far faces that garble when they talk (medium and wide shots).
@@ -340,6 +340,15 @@ LC Showrunner Library/
 - Wire the clip's **audio** and the output is exactly as long as the sound, so picture and audio end together.
 - **model**: rife426.pth (best on AI video in our tests, downloads once, 21 MB) or **crossfade** (no model, fast, soft on motion). Uses `models/rife/` or ComfyUI-Frame-Interpolation's checkpoints if you have them.
 - RIFE by hzwer (Practical-RIFE, MIT); the model code is HolyWu's vs-rife (MIT). See `vendor/rife/UPSTREAM.txt`.
+
+**LC H3 De-stutter 〰️**
+- Fixes the turbo stutter: every 4th frame the picture holds still while the rest moves. Once you've seen it, it's obvious.
+- Each held frame is redrawn by RIFE on the way to the next pose, so the motion steps evenly. Frame count, length and sound stay the same.
+- **mode**: **auto** fixes a shot only when it holds on a steady 4-frame beat, and leaves even motion alone. **on** fixes every held frame it finds. **off** passes the frames through.
+- A joined movie is checked shot by shot. Nothing is drawn across a cut.
+- Put it before **LC Frame Interpolate**. RIFE to 48 fps alone only splits each jump in two.
+- **info** says what it found, shot by shot.
+- About 2 seconds for a 5 second shot on a 5090. Same RIFE models as LC Frame Interpolate.
 
 💡 **Vision Assistant → Movie** (LC Vision) shows all of it in plain words, with one-click redo and Make all remaining.
 
