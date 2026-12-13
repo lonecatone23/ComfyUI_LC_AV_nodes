@@ -148,6 +148,28 @@ def parse(script: str) -> list[dict]:
     return lines
 
 
+def _plain_speaker(m: dict) -> str:
+    """Who is speaking, facts only: 'a 20-year-old woman with an American accent'. The voice's saved description can
+    carry a mood ('a bubbly, upbeat college cheerleader'); in every line's prompt that mood fought the line's own tone
+    (sad lines came out cheerful) and fix_tones copied it in. The voice clip already carries the personality."""
+    sex = str(m.get("sex", "")).strip().lower()
+    noun = {"female": "woman", "male": "man"}.get(sex, "")
+    try:
+        age = int(m.get("age"))
+    except (TypeError, ValueError):
+        age = 0
+    if age and age < 18 and noun:
+        noun = "girl" if noun == "woman" else "boy"
+    if not noun:
+        return m.get("speaker", "")  # a voice saved without the fields: keep what it has
+    who = (f"a{'n' if str(age)[:1] == '8' or age in (11, 18) else ''} {age}-year-old {noun}" if age
+           else f"a {noun}")
+    accent = str(m.get("accent", "")).strip()
+    if accent and accent.lower() not in ("native", "none"):
+        who += f" with a{'n' if accent[:1].lower() in 'aeiou' else ''} {accent} accent"
+    return who
+
+
 def _voice_meta(name: str, file: str = "") -> dict:
     from .lc_dialogue import _find_voice
 
@@ -186,7 +208,10 @@ def _vision_module(name: str):
     return None
 
 
-def _ask_vision(vm, items: list[dict], fix_text: bool, seed: int) -> list[dict]:
+VISION_BATCH = 6  # lines per LC Vision answer: 26 lines in one answer ran past the token budget and cut the JSON
+
+
+def _ask_vision_batch(vm, gen, items: list[dict], fix_text: bool, seed: int) -> list[dict]:
     system = SYSTEM_TONES + (" " + SYSTEM_TEXT if fix_text else " Copy the words exactly as given.") + (
         " language = the language the line is spoken in, one of: " + ", ".join(TAGS) + " (the main one if mixed). "
         "changed = a few words on what you fixed in the words, empty if nothing. Answer JSON only: "
@@ -195,17 +220,13 @@ def _ask_vision(vm, items: list[dict], fix_text: bool, seed: int) -> list[dict]:
             json.dumps({"lines": EXAMPLE["out"]}, ensure_ascii=False) + "\n\nInput: " + json.dumps(items, ensure_ascii=False))
     if getattr(vm, "is_qwen3_family", False):
         user = "/no_think\n" + user
+    # each answer line repeats the words and adds a 12-30 word tone: about 2.5 tokens a word, plus the JSON around it
+    budget = sum(int(len(str(it.get("line", "")).split()) * 2.5) + 110 for it in items) + 80
     kw = dict(messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-              max_tokens=80 * len(items) + 60, temperature=0.4, top_p=0.9, repeat_penalty=1.05, seed=int(seed) % (2 ** 31))
-    gen = _vision_module("lc_vision_generate")
+              max_tokens=budget, temperature=0.4, top_p=0.9, repeat_penalty=1.05, seed=int(seed) % (2 ** 31))
     r = gen.generate_with_recovery(vm, **kw) if gen else vm.llm.create_chat_completion(**kw)
     text = (r["choices"][0].get("message", {}).get("content") or "").strip()
     text = text.split("</think>")[-1].strip()
-    if gen:
-        try:
-            gen.release(vm)
-        except Exception:
-            pass
     try:
         data = json.loads(text)
     except Exception:
@@ -215,6 +236,33 @@ def _ask_vision(vm, items: list[dict], fix_text: bool, seed: int) -> list[dict]:
     if not isinstance(out, list) or len(out) != len(items):
         raise ValueError(f"LC Vision answered {len(out) if isinstance(out, list) else 'no'} lines for {len(items)}")
     return out
+
+
+def _ask_vision(vm, items: list[dict], fix_text: bool, seed: int) -> tuple[list[dict], list[str]]:
+    """Every line's answer ({} for a line whose batch failed twice: it is used as written), and what failed."""
+    gen = _vision_module("lc_vision_generate")
+    out, failed = [], []
+    try:
+        for k in range(0, len(items), VISION_BATCH):
+            chunk = items[k:k + VISION_BATCH]
+            ans = None
+            for attempt in range(2):
+                try:
+                    ans = _ask_vision_batch(vm, gen, chunk, fix_text, seed + k + attempt * 7919)
+                    break
+                except Exception as e:
+                    err = e
+            if ans is None:
+                failed.append(f"lines {k + 1}-{k + len(chunk)} ({err})")
+                ans = [{} for _ in chunk]
+            out += ans
+    finally:
+        if gen:
+            try:
+                gen.release(vm)
+            except Exception:
+                pass
+    return out, failed
 
 
 def _words_kept(a: str, b: str) -> float:
@@ -414,7 +462,7 @@ class LCH3Dialogue:
         meta = {k: _voice_meta(v.get("name", k), v.get("file", "")) for k, v in cast.items()}
         for ln in lines:
             m = meta[ln["name"].lower()]
-            ln["desc"] = m.get("speaker", "")
+            ln["desc"] = _plain_speaker(m)
             ln["language"] = _language(ln["line"], m.get("language", "English") if m.get("language") in TAGS else "English")
             ln["changed"] = ""
 
@@ -423,7 +471,10 @@ class LCH3Dialogue:
             items = [{"n": i + 1, "speaker": ln["desc"] or ln["name"], "tag": ln["tone"], "line": ln["line"]}
                      for i, ln in enumerate(lines)]
             try:
-                ans = _ask_vision(vision, items, fix_text, seed)
+                ans, failed = _ask_vision(vision, items, fix_text, seed)
+                for f in failed:
+                    notes.append(f"LC Vision pass skipped {f}; those lines were used as written")
+                    print(f"[LC H3 Dialogue] LC Vision pass skipped {f}")
                 for ln, a in zip(lines, ans):
                     if fix_tones and str(a.get("tone", "")).strip():
                         ln["tone"] = str(a["tone"]).strip()

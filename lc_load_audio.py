@@ -7,6 +7,7 @@ Duration output is seconds as FLOAT.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 
@@ -59,6 +60,7 @@ def _list_audio():
     try:  # what LC Save Audio made (output/audio), with its transcript next to it
         out = folder_paths.get_output_directory()
         files.extend(f"audio/{f} [output]" for f in _scan_dir(os.path.join(out, "audio")))
+        files.extend(f"Dialogue/{f} [output]" for f in _scan_dir(os.path.join(out, "Dialogue")))  # Voice Studio's scenes
     except Exception:
         pass
     seen = set()
@@ -179,6 +181,29 @@ def _transcript(path, start_s, end_s, total):
     return "\n".join(kept)
 
 
+def _cues(path, start_s, end_s, total):
+    """LC H3 Dialogue's cues LC Save Audio saved next to the clip (.cues.json). A cut keeps the cues inside it, timed
+    from the cut's start. Empty when there is none."""
+    p = os.path.splitext(path)[0] + ".cues.json"
+    if not os.path.isfile(p):
+        return ""
+    try:
+        with open(p, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return ""
+    if start_s <= 0.01 and end_s >= total - 0.01:
+        return json.dumps(data, ensure_ascii=False)
+    kept = []
+    for c in data.get("cues", []) if isinstance(data, dict) else []:
+        a = float(c.get("start", 0))
+        b = a + float(c.get("seconds", 0))
+        if b <= start_s or a >= end_s:
+            continue
+        kept.append(dict(c, start=round(max(0.0, a - start_s), 3), seconds=round(min(b, end_s) - max(a, start_s), 3)))
+    return json.dumps({**data, "seconds": round(end_s - start_s, 3), "cues": kept}, ensure_ascii=False)
+
+
 def _load_file(path: str):
     from .lc_av_media import read_audio
 
@@ -233,11 +258,13 @@ class LCLoadAudio:
         except Exception:
             return f"{audio}:{start_time}:{end_time}:{duration}"
 
-    RETURN_TYPES = ("AUDIO", "FLOAT", "STRING")
-    RETURN_NAMES = ("audio", "duration", "transcript")
+    RETURN_TYPES = ("AUDIO", "FLOAT", "STRING", "STRING")
+    RETURN_NAMES = ("audio", "duration", "transcript", "cues")
     OUTPUT_TOOLTIPS = ("The audio (the cut, when start / end are set).", "The cut length in seconds.",
                        "The transcript LC Save Audio saved next to the clip (.txt, else .srt), only the lines inside "
-                       "the cut. Empty when there is none: run LC Transcribe instead.")
+                       "the cut. Empty when there is none: run LC Transcribe instead.",
+                       "Each line's tone from the .cues.json LC Save Audio saved next to the clip (LC H3 Dialogue's cues). "
+                       "Wire it into LC H3 Line Cuts' timings or LC Sound Pipe. Empty when there are none.")
     FUNCTION = "load"
     CATEGORY = "LC AV/audio"
     DESCRIPTION = (
@@ -265,7 +292,8 @@ class LCLoadAudio:
         wave = wave[:, start:stop]
         sec = float(wave.shape[-1]) / float(sr) if sr else 0.0
         out = make_audio(wave, sr)
-        return with_preview((out, sec, _transcript(path, start_s, end_s, total)), out, prefix="lc_load")
+        return with_preview((out, sec, _transcript(path, start_s, end_s, total), _cues(path, start_s, end_s, total)), out,
+                            prefix="lc_load")
 
 
 NODE_CLASS_MAPPINGS = {

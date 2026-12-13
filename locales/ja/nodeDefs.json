@@ -60,6 +60,12 @@
       },
       "models": {
         "tooltip": "モデル"
+      },
+      "latent": {
+        "tooltip": "Latent"
+      },
+      "part": {
+        "tooltip": "part"
       }
     }
   },
@@ -270,6 +276,9 @@
       },
       "2": {
         "tooltip": "LC Save Audio がクリップの隣に保存した書き起こし（.txt、なければ .srt）。区間内の行だけ。無いときは空: LC Transcribe を使ってください。"
+      },
+      "3": {
+        "tooltip": "LC Save Audio がクリップの隣に保存した LC H3 Dialogue の cues（.cues.json）：各セリフのトーン。LC H3 Line Cuts の timings か LC Sound Pipe につなぎます。無いときは空。"
       }
     }
   },
@@ -584,7 +593,7 @@
         "tooltip": "カットをまたいで部屋を同じに保ちます：2人以上が映る以降のショットにはすべて、最初のワイドショットの1フレームがレイアウト参照として入ります（誰がどこに座るか、テーブル、窓）。1人のクローズアップには入りません。自分のレイアウト画像があれば、そちらが代わりに使われます。"
       },
       "memory": {
-        "tooltip": "キャストを同じに保ちます。clip：セグメント 1 の約 1 秒（映像と音声）を動画参照として入れ、顔、髪、服、声を同じに保ちます。ストーリーに書かれた CUT で使われ、はっきりした顔がないまま始まる CONTINUE（または顔がずれたセグメントの後）では軽い後押しとして使われます。on：セグメント 1 の静止ポートレート（または memory_image）。off：スタイルのテキストのみ。"
+        "tooltip": "キャストを同じに保ちます。clip：セグメント 1 の約 1 秒（映像と音声）を動画参照として入れ、顔、髪、服、声を同じに保ちます。ストーリーに書かれた CUT で使われ、はっきりした顔がないまま始まる CONTINUE（または顔がずれたセグメントの後）では軽い後押しとして使われます。on：セグメント 1 の静止ポートレート（または memory_image）。off：スタイルのテキストのみ。 clip every segment：クリップをすべての CONTINUE にも入れます。長いワンテイク（リップシンク）向け：顔がずっと長く保たれ、各セグメントは約 25% 長くかかります。それでもずれます：顔が変わるまで約 13〜15 セグメント。"
       },
       "memory_gap": {
         "tooltip": "memory とカットの開始の間に H3 が見る空白の秒数。間がないと、H3 は memory をカット直前の瞬間とみなし、そのポーズから始めてしまいます。テストでは 5 s がうまくいきました。0 = 標準の H3。"
@@ -601,7 +610,7 @@
     },
     "outputs": {
       "0": {
-        "tooltip": "ここまでのムービー：作ったショットをすべて結合したもの。"
+        "tooltip": "完成した映画（すべてのショットをつないだもの）。最後のショットができたときに渡すので、後ろのノード（後処理、保存）は最後に 1 回だけ動きます。"
       },
       "1": {
         "tooltip": "このショットの音声。"
@@ -1040,7 +1049,7 @@
     }
   },
   "LCSaveAudio": {
-    "description": "音声を FLAC、WAV、MP3、Opus で workflow 入りで保存し、書き起こしも .txt / .srt で保存します。",
+    "description": "音声を FLAC、WAV、MP3、Opus で workflow 入りで保存し、書き起こしを .txt / .srt、LC H3 Dialogue の cues を .cues.json で保存します。",
     "inputs": {
       "filename_prefix": {
         "tooltip": "output 内の フォルダー/名前。%date:yyyy-MM-dd% も使えます。"
@@ -1065,6 +1074,9 @@
       },
       "voice_name": {
         "tooltip": "LC Voice Shaper から：音声を models/voices/<名前>.wav としても保存し、LC Dialogue の話者にします（同じ名前は置き換えます）。空欄 = 声として保存しません。"
+      },
+      "cues": {
+        "tooltip": "LC H3 Dialogue の cues：音声の隣に .cues.json として保存し、LC Load Audio で読み込むと各セリフのトーンも一緒に入ります（リップシンク用）。"
       }
     }
   },
@@ -1730,6 +1742,171 @@
       },
       "1": {
         "tooltip": "ショットごとに見つけて直した内容。"
+      }
+    }
+  },
+  "LCH3LineCuts": {
+    "description": "1 本の録音を H3 クリップの連なり（最初は LC H3 Audio Sync、その後は LC H3 Extend）に分けます。LC Transcribe の単語の時間を使い、文の終わりか間（ま）で切り、単語の途中では切りません。口の動きが録音全体についていきます。",
+    "inputs": {
+      "audio": {
+        "tooltip": "録音全体。LC Transcribe が聞いたものと同じ。sound_pipe があれば不要。"
+      },
+      "words_json": {
+        "tooltip": "LC Transcribe の words_json：各単語の時間。sound_pipe があれば不要。"
+      },
+      "part": {
+        "tooltip": "1 = 最初のクリップ（LC H3 Audio Sync）。2 以降 = 順番に各 LC H3 Extend。代わりに after_part をつなぐと自動で数えます。"
+      },
+      "max_seconds": {
+        "tooltip": "1 パートの新しい動画の最長秒数。届く範囲に文の終わりがあればそこで、なければ間で切ります。8〜10 秒が一番安定します。VRAM が少ないなら 6〜8 秒。"
+      },
+      "overlap": {
+        "tooltip": "LC H3 Extend ノードと同じ重なり。"
+      },
+      "speaker": {
+        "tooltip": "プロンプトでセリフを言う人：she、he、the old man、Lisa など。"
+      },
+      "timings": {
+        "tooltip": "任意：LC H3 Dialogue の cues（または LC Dialogue の timings）。各セリフのトーンがプロンプトに入り（she says sadly, close to tears…）、顔が声の感情を演じます。声が 2 人以上なら、各セリフに話し手の名前が入ります。"
+      },
+      "lead_in": {
+        "name": "冒頭の無音",
+        "tooltip": "最初の言葉の前の無音。プレーヤーや Bluetooth の音声は立ち上がりが遅く、これがないと最初の言葉が切れます。話す前のひと呼吸にもなります。"
+      },
+      "sound_pipe": {
+        "tooltip": "LC Sound Pipe：録音、単語、cues、プランを 1 本のワイヤーで。つなぐと audio、words_json、timings、speaker、lead_in、max_seconds、overlap の代わりになり、どのパートも同じプランを読みます。"
+      },
+      "after_part": {
+        "tooltip": "このクリップの前のクリップのパート番号（前の Line Cuts の part 出力）。つなぐとこのパートが自分で数えます：区間を貼り付けるだけで動きます。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "このパートの録音部分。クリップの終わりまで無音で埋めます。パート 1：LC H3 Audio Sync の audio（start_seconds 0）。パート 2 以降：LC H3 Extend の line（speech_start 0）。"
+      },
+      "1": {
+        "tooltip": "このパートのクリップの長さ（フレーム数）（パート 1：H3 Image to Video / latent の長さ）。"
+      },
+      "2": {
+        "tooltip": "パート 2 以降：LC H3 Extend の seconds。"
+      },
+      "3": {
+        "tooltip": "このパートの時間付きセリフ（At 1.2 seconds, she says, \"...\"）。このクリップ自身の時計で。sound pipe に Moviemaker の segments があるときは、そのセグメントに各セリフのトーンを加えたもの。"
+      },
+      "4": {
+        "tooltip": "録音に必要なパート数：連なりのクリップ数。"
+      },
+      "5": {
+        "tooltip": "各パートが録音のどこから始まりどこで終わるか。"
+      },
+      "6": {
+        "tooltip": "録音にこのパートが必要なとき True。LC Boolean Switch につなぎます（on_true = このパートの Join、on_false = その前のクリップ）：短い録音なら不要なパートを飛ばします。"
+      },
+      "7": {
+        "tooltip": "このパートの番号：次の Line Cuts の after_part につなぎます。"
+      },
+      "8": {
+        "tooltip": "各パートの切り方（JSON）：LC Vision Moviemaker の plan につなぎます。"
+      }
+    }
+  },
+  "LCSoundPipe": {
+    "display_name": "LC Sound Pipe 🔊",
+    "description": "録音とその発話情報（単語の時間、セリフ、トーン、話し手）を 1 本のワイヤーにまとめ、各クリップの開始と終了を一度だけ計算します。どのリップシンク区間も同じプランを読みます。",
+    "inputs": {
+      "audio": {
+        "tooltip": "録音全体（LC Load Audio、LC H3 Dialogue、または自分の音声）。"
+      },
+      "words_json": {
+        "tooltip": "LC Transcribe の words_json：各単語の時間。"
+      },
+      "speaker": {
+        "tooltip": "声が 1 人のときにセリフを言う人：she、he、the old man、Lisa など。"
+      },
+      "max_seconds": {
+        "tooltip": "1 クリップの新しい動画の最長秒数。8〜10 秒が一番安定します。VRAM が少ないなら 6〜8 秒。"
+      },
+      "overlap": {
+        "tooltip": "LC H3 Extend / Showrunner のセグメントと同じ重なり。"
+      },
+      "lead_in": {
+        "tooltip": "最初の言葉の前の無音。プレーヤーで最初の言葉が切れず、話す前のひと呼吸にもなります。"
+      },
+      "transcript": {
+        "tooltip": "時間付きのセリフ（LC Transcribe または LC Load Audio の transcript）。LC Vision Moviemaker が読みます。"
+      },
+      "cues": {
+        "tooltip": "LC H3 Dialogue の cues（または LC Load Audio の cues）：各セリフのトーンと話し手。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "録音、単語、cues、プランを 1 本のワイヤーで。"
+      },
+      "1": {
+        "tooltip": "各クリップの切り方（JSON）：LC Vision Moviemaker の plan につなぎます。"
+      },
+      "2": {
+        "tooltip": "録音に必要なクリップ数。"
+      }
+    }
+  },
+  "LCSoundPipeEdit": {
+    "display_name": "LC Sound Pipe Edit 🔊",
+    "description": "sound pipe のうち、つないだものだけを変えます：同じ長さで整えた音声、セリフ、トーン、または Moviemaker のプロンプト。",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "変更する sound pipe。"
+      },
+      "audio": {
+        "tooltip": "長さとタイミングが同じ音声のみ（音量調整、クリーンアップ済み）：pipe 内の時間はすべてそのまま。"
+      },
+      "transcript": {
+        "tooltip": "新しい時間付きセリフ。"
+      },
+      "cues": {
+        "tooltip": "新しい cues（トーン）。"
+      },
+      "segments_json": {
+        "tooltip": "LC Vision Moviemaker の segments_json：クリップごとに 1 つのプロンプト。Line Cuts は普通の時間付きセリフの代わりにこれを使います（各セリフのトーンを追加）。"
+      }
+    }
+  },
+  "LCSoundPipeOut": {
+    "display_name": "LC Sound Pipe Out 🔊",
+    "description": "sound pipe を展開します：録音、単語の時間、セリフ、トーン、話し手、冒頭の無音、プラン。",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "展開する sound pipe。"
+      }
+    }
+  },
+  "LCH3LipSyncPlan": {
+    "display_name": "LC H3 Lip Sync Plan 🎙🎞️",
+    "description": "どんな長さの録音でも、1 回の実行で短いセグメントを 1 つずつリップシンクします：sound pipe を LC H3 Segment、Segment Save、Assemble 用の Showrunner プランに変えます。各セグメントは前のセグメントから続き、その区間の録音が音声に固定されます。",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "LC Sound Pipe（LC Sound Pipe Edit を使うなら Moviemaker の segments 付き）。"
+      },
+      "project": {
+        "tooltip": "プロジェクトフォルダー（output/LC_H3/<project>）。新しい録音やプロンプトではセグメントを最初からやり直し、古いものは takes_old_<時刻> に移します。"
+      },
+      "scene": {
+        "tooltip": "画面に誰がどこにいるか：見た目、服、場所、光、カメラ。すべてのセグメントに入ります。セリフは書かないでください：録音から入ります。"
+      },
+      "start_picture": {
+        "tooltip": "セグメント 1 の最初のフレーム（彼女の見た目と場所）。つながない場合は LC H3 Segment の first_frame をつなぎます。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Showrunner プラン：LC H3 Segment と LC H3 Assemble につなぎます。"
+      },
+      "1": {
+        "tooltip": "各セグメントが受け持つ録音の区間。"
+      },
+      "2": {
+        "tooltip": "録音に必要なセグメント数。"
       }
     }
   }

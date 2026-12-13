@@ -383,9 +383,11 @@ class LCDialogue:
                 tail = np.zeros((chans, int(0.05 * sr)), np.float32)  # breath between pieces of one line
                 out.append(tail)
                 n += tail.shape[-1]
+            mixes = [p[1] for p in ln["pieces"] if p[1]]
+            feeling = max(mixes[0], key=mixes[0].get) if mixes and max(mixes[0].values()) >= 0.15 else "calm"
             timings.append({"line": li + 1, "speaker": ln["speaker"] or "", "start": round(start or 0, 2),
                             "end": round(n / sr, 2),
-                            "text": " ".join(p[0] for p in ln["pieces"] if p[1] is not None)})
+                            "text": " ".join(p[0] for p in ln["pieces"] if p[1] is not None), "feeling": feeling})
             if li < len(lines) - 1:
                 pad = np.zeros((chans, int(round((gap + ln["pause_after"]) * sr))), np.float32)
                 out.append(pad)

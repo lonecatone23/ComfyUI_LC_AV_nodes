@@ -60,6 +60,12 @@
       },
       "models": {
         "tooltip": "模型"
+      },
+      "latent": {
+        "tooltip": "Latent"
+      },
+      "part": {
+        "tooltip": "part"
       }
     }
   },
@@ -270,6 +276,9 @@
       },
       "2": {
         "tooltip": "LC Save Audio 保存在这段音频旁边的文字稿（先找 .txt，没有就用 .srt），只保留裁剪段内的行。没有时为空：改用 LC Transcribe。"
+      },
+      "3": {
+        "tooltip": "LC Save Audio 保存在这段音频旁边的 LC H3 Dialogue cues（.cues.json）：每句台词的语气。接到 LC H3 Line Cuts 的 timings 或 LC Sound Pipe。没有时为空。"
       }
     }
   },
@@ -584,7 +593,7 @@
         "tooltip": "让房间在切换之间保持一致：之后每个多于一人的镜头都会以第一个远景镜头的一帧作为布局参考（谁坐在哪、桌子、窗户）。单人特写不会。你自己的布局图片会取代它。"
       },
       "memory": {
-        "tooltip": "保持演员一致。clip：片段 1 中约 1 秒（画面和声音）作为视频参考输入，使脸、发型、服装和声音保持一致；用于故事中写明的 CUT，也会在任何开头没有清晰人脸的 CONTINUE（或人脸发生漂移的片段之后）上作为轻微引导。on：来自片段 1 的一张静态肖像（或 memory_image）。off：仅使用风格文本。"
+        "tooltip": "保持演员一致。clip：片段 1 中约 1 秒（画面和声音）作为视频参考输入，使脸、发型、服装和声音保持一致；用于故事中写明的 CUT，也会在任何开头没有清晰人脸的 CONTINUE（或人脸发生漂移的片段之后）上作为轻微引导。on：来自片段 1 的一张静态肖像（或 memory_image）。off：仅使用风格文本。 clip every segment：每个 CONTINUE 也加入这段片段。最适合长的一镜到底影片（对口型）：人脸保持得久得多，每个片段多花约 25% 的时间。仍会漂移：大约 13 到 15 个片段后人脸会变。"
       },
       "memory_gap": {
         "tooltip": "H3 在 memory 与切换开始之间看到的空白秒数。没有间隔时，H3 会把 memory 当作切换前的一刻，并以它的姿势开场。测试中 5 s 效果不错。0 = 原版 H3。"
@@ -601,7 +610,7 @@
     },
     "outputs": {
       "0": {
-        "tooltip": "目前为止的影片：所有已制作的镜头拼接在一起。"
+        "tooltip": "完成的影片（所有镜头拼接）。最后一个镜头做好时才交出，所以后面的节点（后期处理、保存）只在最后运行一次。"
       },
       "1": {
         "tooltip": "这个镜头的声音。"
@@ -1040,7 +1049,7 @@
     }
   },
   "LCSaveAudio": {
-    "description": "将音频保存为 FLAC、WAV、MP3 或 Opus 并内嵌 workflow，文字稿另存为 .txt / .srt。",
+    "description": "将音频保存为 FLAC、WAV、MP3 或 Opus 并内嵌 workflow，文字稿另存为 .txt / .srt，LC H3 Dialogue 的 cues 另存为 .cues.json。",
     "inputs": {
       "filename_prefix": {
         "tooltip": "output 内的 文件夹/名称。可用 %date:yyyy-MM-dd%。"
@@ -1065,6 +1074,9 @@
       },
       "voice_name": {
         "tooltip": "来自 LC Voice Shaper：同时把声音保存为 models/voices/<名称>.wav，作为 LC Dialogue 的说话人（同名会被替换）。留空 = 不保存为声音。"
+      },
+      "cues": {
+        "tooltip": "LC H3 Dialogue 的 cues：以 .cues.json 保存在声音旁边，LC Load Audio 载入时每句台词的语气会一起带上（用于口型同步）。"
       }
     }
   },
@@ -1730,6 +1742,171 @@
       },
       "1": {
         "tooltip": "逐个镜头说明找到并修复了什么。"
+      }
+    }
+  },
+  "LCH3LineCuts": {
+    "description": "把一段录音分到一串 H3 片段上（第一段 LC H3 Audio Sync，之后每段 LC H3 Extend），用 LC Transcribe 的词时间切分。切点落在句末或停顿处，绝不切在词中间，口型跟着整段录音走。",
+    "inputs": {
+      "audio": {
+        "tooltip": "整段录音，就是 LC Transcribe 听的那一段。接了 sound_pipe 就不需要。"
+      },
+      "words_json": {
+        "tooltip": "LC Transcribe 的 words_json：每个词的时间。接了 sound_pipe 就不需要。"
+      },
+      "part": {
+        "tooltip": "1 = 第一个片段（LC H3 Audio Sync）。2 及以后 = 依次每个 LC H3 Extend。改接 after_part 就会自动计数。"
+      },
+      "max_seconds": {
+        "tooltip": "每段新视频的最长秒数。能到句末就切在句末，否则切在停顿处。8 到 10 秒最稳；显存小用 6 到 8 秒。"
+      },
+      "overlap": {
+        "tooltip": "与你的 LC H3 Extend 节点相同的重叠。"
+      },
+      "speaker": {
+        "tooltip": "提示词里说台词的人：she、he、the old man、Lisa……"
+      },
+      "timings": {
+        "tooltip": "可选：LC H3 Dialogue 的 cues（或 LC Dialogue 的 timings）。每句台词的语气写进提示词（she says sadly, close to tears……），让脸演出声音的情绪。两个以上的声音时，每句写明是谁说的。"
+      },
+      "lead_in": {
+        "name": "开头静音",
+        "tooltip": "第一个字之前的静音。播放器和蓝牙音频启动较慢，没有它会吞掉第一个字；她也能在开口前停顿一拍。"
+      },
+      "sound_pipe": {
+        "tooltip": "LC Sound Pipe：录音、词、cues 和计划合在一根线里。接上后它取代 audio、words_json、timings、speaker、lead_in、max_seconds 和 overlap，让每一段都读同一份计划。"
+      },
+      "after_part": {
+        "tooltip": "上一个片段的段号（上一个 Line Cuts 的 part 输出）。接上后这一段会自己算段号：复制粘贴一段就能用。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "这一段的录音，后面补静音到片段结尾。第 1 段：接 LC H3 Audio Sync 的 audio（start_seconds 0）。第 2 段起：接 LC H3 Extend 的 line（speech_start 0）。"
+      },
+      "1": {
+        "tooltip": "这一段片段的帧数（第 1 段：H3 Image to Video / latent 长度）。"
+      },
+      "2": {
+        "tooltip": "第 2 段起：LC H3 Extend 的 seconds。"
+      },
+      "3": {
+        "tooltip": "这一段带时间的台词（At 1.2 seconds, she says, \"...\"），按这个片段自己的时钟。sound pipe 里有 Moviemaker 的 segments 时：用那一段，并加上每句台词的语气。"
+      },
+      "4": {
+        "tooltip": "这段录音需要几段：链里就要几个片段。"
+      },
+      "5": {
+        "tooltip": "每一段在录音中的起止位置。"
+      },
+      "6": {
+        "tooltip": "录音需要这一段时为 True。接进 LC Boolean Switch（on_true = 这一段的 Join，on_false = 前面的片段）：录音短时会跳过用不到的段。"
+      },
+      "7": {
+        "tooltip": "这一段的段号：接到下一个 Line Cuts 的 after_part。"
+      },
+      "8": {
+        "tooltip": "每一段的切分（JSON）：接到 LC Vision Moviemaker 的 plan。"
+      }
+    }
+  },
+  "LCSoundPipe": {
+    "display_name": "LC Sound Pipe 🔊",
+    "description": "把一段录音和它的语音信息（词时间、台词、语气、说话人）打包进一根线，并一次算好每个片段的起止位置，让每个口型同步段都读同一份计划。",
+    "inputs": {
+      "audio": {
+        "tooltip": "整段录音（LC Load Audio、LC H3 Dialogue 或你自己的）。"
+      },
+      "words_json": {
+        "tooltip": "LC Transcribe 的 words_json：每个词的时间。"
+      },
+      "speaker": {
+        "tooltip": "只有一个声音时说台词的人：she、he、the old man、Lisa……"
+      },
+      "max_seconds": {
+        "tooltip": "每个片段新视频的最长秒数。8 到 10 秒最稳；显存小用 6 到 8 秒。"
+      },
+      "overlap": {
+        "tooltip": "与你的 LC H3 Extend / Showrunner 段相同的重叠。"
+      },
+      "lead_in": {
+        "tooltip": "第一个字之前的静音，播放器不会吞掉第一个字，她也能在开口前停顿一拍。"
+      },
+      "transcript": {
+        "tooltip": "带时间的台词（LC Transcribe 或 LC Load Audio 的 transcript）。LC Vision Moviemaker 会读取。"
+      },
+      "cues": {
+        "tooltip": "LC H3 Dialogue 的 cues（或 LC Load Audio 的 cues）：每句台词的语气和说话人。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "录音、词、cues 和计划，合在一根线里。"
+      },
+      "1": {
+        "tooltip": "每个片段的切分（JSON）：接到 LC Vision Moviemaker 的 plan。"
+      },
+      "2": {
+        "tooltip": "这段录音需要几个片段。"
+      }
+    }
+  },
+  "LCSoundPipeEdit": {
+    "display_name": "LC Sound Pipe Edit 🔊",
+    "description": "只修改 sound pipe 上你接入的部分：等长的清理后音频、台词、语气，或 Moviemaker 的提示词。",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "要修改的 sound pipe。"
+      },
+      "audio": {
+        "tooltip": "只限长度和时间不变的音频（调过音量、清理过）：pipe 里的所有时间都保持不变。"
+      },
+      "transcript": {
+        "tooltip": "新的带时间台词。"
+      },
+      "cues": {
+        "tooltip": "新的 cues（语气）。"
+      },
+      "segments_json": {
+        "tooltip": "LC Vision Moviemaker 的 segments_json：每个片段一条提示词。Line Cuts 会改用它们（并加上每句台词的语气），而不是普通的带时间台词。"
+      }
+    }
+  },
+  "LCSoundPipeOut": {
+    "display_name": "LC Sound Pipe Out 🔊",
+    "description": "解开 sound pipe：录音、词时间、台词、语气、说话人、开头静音和计划。",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "要解开的 sound pipe。"
+      }
+    }
+  },
+  "LCH3LipSyncPlan": {
+    "display_name": "LC H3 Lip Sync Plan 🎙🎞️",
+    "description": "任意长度的录音都能口型同步，每次运行一小段：把 sound pipe 变成 Showrunner 计划，供 LC H3 Segment、Segment Save 和 Assemble 使用。每段都接着上一段继续，这一段的录音锁定在它的声音里。",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "LC Sound Pipe（如果用了 LC Sound Pipe Edit，就带上 Moviemaker 的 segments）。"
+      },
+      "project": {
+        "tooltip": "项目文件夹（output/LC_H3/<project>）。换了录音或提示词会从头重做各段；旧的移到 takes_old_<时间>。"
+      },
+      "scene": {
+        "tooltip": "画面里是谁、在哪里：长相、衣服、地点、光线、镜头。写进每一段。不要写台词：台词来自录音。"
+      },
+      "start_picture": {
+        "tooltip": "第 1 段的第一帧（她的样子和地点）。不接时，请接 LC H3 Segment 的 first_frame。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Showrunner 计划：接到 LC H3 Segment 和 LC H3 Assemble。"
+      },
+      "1": {
+        "tooltip": "每一段对应的录音区间。"
+      },
+      "2": {
+        "tooltip": "这段录音需要几段。"
       }
     }
   }

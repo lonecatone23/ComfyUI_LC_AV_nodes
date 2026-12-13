@@ -659,11 +659,19 @@ def _sig(story: dict, seg: dict, shot: dict, place: dict | None) -> str:
     return "|".join(bits)
 
 
+def _shot_key(s: dict):
+    """A shot's identity across plans: its Story card and part, or (a plan with no cards, e.g. LC H3 Lip Sync Plan)
+    its segment number. Without the fallback every card-less shot shares (None, None) and is compared with the last."""
+    if s.get("shot_id") is not None:
+        return (s.get("shot_id"), s.get("part"))
+    return ("#", int(s.get("index") or 0))
+
+
 def changed_since_made(folder: str, disk: dict, now: dict | None = None) -> set:
     """Segment numbers (of the saved plan) whose take was made from other text or pictures than the cards have now
     (`now`: a fresh plan of the cards on screen; else the saved plan itself). A take made after the plan was saved
     was made from that plan."""
-    cur = {(s.get("shot_id"), s.get("part")): s for s in (now or disk).get("shots", [])}
+    cur = {_shot_key(s): s for s in (now or disk).get("shots", [])}
     try:
         plan_t = os.path.getmtime(os.path.join(folder, "plan.json"))
     except OSError:
@@ -686,7 +694,7 @@ def changed_since_made(folder: str, disk: dict, now: dict | None = None) -> set:
             meta = _take_meta(folder, k)
             if "action" in meta:
                 made = {"action": meta["action"], "start_frame": meta.get("start_frame") or None}
-        c = cur.get((s.get("shot_id"), s.get("part")))
+        c = cur.get(_shot_key(s))
         # a new length is a change too: the same text in a shorter take cuts the line off (Coffee Date shot 1: typed
         # 7 s, back on auto = 9.4 s, the 7.3 s take was never flagged)
         took = _take_meta(folder, k).get("frames")
@@ -1315,7 +1323,7 @@ def board(project: str, now: dict | None = None) -> dict:
     screen when `now` (a fresh plan) is given, differs from what it got), locked, and the thumbnail / video as /view
     paths. Which take belongs to which shot comes from the saved plan.json."""
     folder = project_dir(project)
-    cur = {(s.get("shot_id"), s.get("part")): s for s in (now or {}).get("shots", [])}
+    cur = {_shot_key(s): s for s in (now or {}).get("shots", [])}
     try:
         with open(os.path.join(folder, "plan.json"), encoding="utf-8") as f:
             plan = json.load(f)
@@ -1329,7 +1337,7 @@ def board(project: str, now: dict | None = None) -> dict:
     for k, s in enumerate(plan.get("shots", []), start=1):
         made = _is_done(folder, k)
         changed = k in edited
-        if now is not None and (s.get("shot_id"), s.get("part")) not in cur:
+        if now is not None and _shot_key(s) not in cur:
             continue  # a shot taken out on screen, not saved yet
         th = _thumb(folder, k) if made else None
         # a made keep-rolling take whose opening came from an older ending of the segment before (that one was remade

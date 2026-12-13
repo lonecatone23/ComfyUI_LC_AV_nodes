@@ -84,7 +84,7 @@ class LCH3Make:
 
     RETURN_TYPES = ("STRING", "AUDIO", "STRING")
     RETURN_NAMES = ("video", "audio", "info")
-    OUTPUT_TOOLTIPS = ("The movie so far: every made shot joined.", "This shot's sound.",
+    OUTPUT_TOOLTIPS = ("The finished movie, every shot joined. Sent once the last shot is made, so the nodes after it (post processing, save) run once at the end.", "This shot's sound.",
                        "What was made and saved, the face match and how smooth each join is.")
     FUNCTION = "make_shot"
     OUTPUT_NODE = True
@@ -147,6 +147,13 @@ class LCH3Make:
             msg = res[4]
             return {"ui": {"text": [msg]}, "result": ("", None, msg)}
         positive, latent, seed, segment, info, _prompt = res
+        bench = os.environ.get("LC_H3_BENCH_SEEDS")  # benches only: a json list, segment n gets seed n (fair A/B runs)
+        if bench and segment.get("index"):
+            with open(bench, encoding="utf-8") as f:
+                seeds = json.load(f)
+            if int(segment["index"]) <= len(seeds):
+                seed = int(seeds[int(segment["index"]) - 1])
+                segment["seed"] = seed  # saved with the take
 
         from comfy_extras import nodes_custom_sampler as cs
 
@@ -162,6 +169,12 @@ class LCH3Make:
         saved = LCH3SegmentSave().save(segment, samples, p["video_vae"], p["audio_vae"], crf, prompt=prompt, extra_pnginfo=extra_pnginfo)
         audio, text, video = saved["result"]
         text = f"{info}\n\n{text}" if info else text
+        # the post chain (De-stutter, interpolate, upscale, save) hangs off video: hand it over only when the movie is
+        # finished, or it re-processes the whole movie after every shot (12-12: 21 shots, 5 -> 9 min a shot)
+        folder = project_dir(plan.get("project", ""))
+        shots = plan.get("shots") or []
+        if more or not all(_is_done(folder, k) for k in range(1, len(shots) + 1)):
+            video = ExecutionBlocker(None)
         return {"ui": {"text": [text or seg_text]}, "result": (video, audio, text)}
 
 

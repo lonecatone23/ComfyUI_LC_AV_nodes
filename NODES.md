@@ -16,6 +16,8 @@ Registered class IDs:
 * LCGetLatentSize
 * LCH3AudioSync
 * LCH3Destutter
+* LCH3LineCuts
+* LCH3LipSyncPlan
 * LCH3Make
 * LCH3RefModApply
 * LCH3RefModLoad
@@ -32,6 +34,9 @@ Registered class IDs:
 * LCPreviewVideo
 * LCSaveVideo
 * LCSaveVideoMetadata
+* LCSoundPipe
+* LCSoundPipeEdit
+* LCSoundPipeOut
 * LCVaeDecode
 
 Comfy Registry discovers nodes from NODE_CLASS_MAPPINGS at publish time.

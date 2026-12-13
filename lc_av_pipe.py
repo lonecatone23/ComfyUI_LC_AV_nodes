@@ -36,6 +36,9 @@ SLOT_ORDER = [
     ("total_steps", "INT"),
     ("sampler_name", "STRING"),
     ("models", "STRING"),
+    # added 12-12 for chained H3 clips (outputs only ever go on the end): the last sampled latent and the clip's part
+    ("latent", "LATENT"),
+    ("part", "INT"),
 ]
 
 DISPLAY = {
@@ -53,6 +56,8 @@ DISPLAY = {
     "total_steps": "total_steps",
     "sampler_name": "sampler_name",
     "models": "Models",
+    "latent": "Latent",
+    "part": "part",
 }
 
 

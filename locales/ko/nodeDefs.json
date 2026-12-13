@@ -60,6 +60,12 @@
       },
       "models": {
         "tooltip": "모델"
+      },
+      "latent": {
+        "tooltip": "Latent"
+      },
+      "part": {
+        "tooltip": "part"
       }
     }
   },
@@ -270,6 +276,9 @@
       },
       "2": {
         "tooltip": "LC Save Audio가 클립 옆에 저장한 대본(.txt, 없으면 .srt). 구간 안의 줄만. 없으면 비어 있음: LC Transcribe를 쓰세요."
+      },
+      "3": {
+        "tooltip": "LC Save Audio가 클립 옆에 저장한 LC H3 Dialogue의 cues(.cues.json): 각 대사의 톤. LC H3 Line Cuts의 timings나 LC Sound Pipe에 연결합니다. 없으면 비어 있음."
       }
     }
   },
@@ -584,7 +593,7 @@
         "tooltip": "컷이 바뀌어도 방을 같게 유지합니다: 두 명 이상이 나오는 이후의 모든 샷이 첫 와이드 샷의 한 프레임을 레이아웃 레퍼런스로 받습니다(누가 어디 앉는지, 테이블, 창문). 한 사람의 클로즈업은 받지 않습니다. 직접 넣은 레이아웃 그림이 있으면 그것이 대신 쓰입니다."
       },
       "memory": {
-        "tooltip": "캐스트를 같게 유지합니다. clip: 세그먼트 1의 약 1초(화면과 소리)를 비디오 레퍼런스로 넣어 얼굴, 머리, 옷, 목소리를 같게 유지합니다. 스토리에 적힌 CUT에서 쓰이고, 뚜렷한 얼굴 없이 시작하는 CONTINUE(또는 얼굴이 흐트러진 세그먼트 다음)에서는 가벼운 보정으로 쓰입니다. on: 세그먼트 1의 정지 인물 사진(또는 memory_image). off: 스타일 텍스트만."
+        "tooltip": "캐스트를 같게 유지합니다. clip: 세그먼트 1의 약 1초(화면과 소리)를 비디오 레퍼런스로 넣어 얼굴, 머리, 옷, 목소리를 같게 유지합니다. 스토리에 적힌 CUT에서 쓰이고, 뚜렷한 얼굴 없이 시작하는 CONTINUE(또는 얼굴이 흐트러진 세그먼트 다음)에서는 가벼운 보정으로 쓰입니다. on: 세그먼트 1의 정지 인물 사진(또는 memory_image). off: 스타일 텍스트만. clip every segment: 클립을 모든 CONTINUE에도 넣습니다. 긴 원테이크 영상(립싱크)에 가장 좋습니다: 얼굴이 훨씬 오래 유지되고, 세그먼트마다 약 25% 더 걸립니다. 그래도 흐트러집니다: 얼굴이 바뀌기까지 약 13~15 세그먼트."
       },
       "memory_gap": {
         "tooltip": "memory와 컷 시작 사이에 H3가 보는 빈 시간(초). 간격이 없으면 H3는 memory를 컷 직전의 순간으로 여기고 그 자세로 시작합니다. 테스트에서는 5 s가 잘 됐습니다. 0 = 기본 H3."
@@ -601,7 +610,7 @@
     },
     "outputs": {
       "0": {
-        "tooltip": "지금까지의 영화: 만든 모든 샷을 이어 붙인 것."
+        "tooltip": "완성된 영화(모든 숏을 이은 것). 마지막 숏이 만들어지면 넘겨주므로, 뒤의 노드(후처리, 저장)는 마지막에 한 번만 실행됩니다."
       },
       "1": {
         "tooltip": "이 샷의 소리."
@@ -1040,7 +1049,7 @@
     }
   },
   "LCSaveAudio": {
-    "description": "오디오를 FLAC, WAV, MP3 또는 Opus로 workflow를 담아 저장하고, 대본도 .txt / .srt로 저장합니다.",
+    "description": "오디오를 FLAC, WAV, MP3 또는 Opus로 workflow를 담아 저장하고, 대본은 .txt / .srt, LC H3 Dialogue의 cues는 .cues.json으로 저장합니다.",
     "inputs": {
       "filename_prefix": {
         "tooltip": "output 안의 폴더/이름. %date:yyyy-MM-dd% 사용 가능."
@@ -1065,6 +1074,9 @@
       },
       "voice_name": {
         "tooltip": "LC Voice Shaper에서: 소리를 models/voices/<이름>.wav로도 저장해 LC Dialogue의 화자로 만듭니다(같은 이름은 교체). 비우면 목소리로 저장하지 않습니다."
+      },
+      "cues": {
+        "tooltip": "LC H3 Dialogue의 cues: 사운드 옆에 .cues.json으로 저장해, LC Load Audio로 불러올 때 각 대사의 톤도 함께 들어옵니다(립싱크용)."
       }
     }
   },
@@ -1730,6 +1742,171 @@
       },
       "1": {
         "tooltip": "샷마다 찾아서 고친 내용."
+      }
+    }
+  },
+  "LCH3LineCuts": {
+    "description": "녹음 하나를 H3 클립 체인(첫 클립은 LC H3 Audio Sync, 이후는 LC H3 Extend)에 나눕니다. LC Transcribe의 단어 시간을 써서 문장 끝이나 쉼에서 자르고, 단어 중간에서는 자르지 않습니다. 입 모양이 녹음 전체를 따라갑니다.",
+    "inputs": {
+      "audio": {
+        "tooltip": "전체 녹음. LC Transcribe가 들은 것과 같은 것. sound_pipe가 있으면 필요 없음."
+      },
+      "words_json": {
+        "tooltip": "LC Transcribe의 words_json: 각 단어의 시간. sound_pipe가 있으면 필요 없음."
+      },
+      "part": {
+        "tooltip": "1 = 첫 클립(LC H3 Audio Sync). 2 이후 = 순서대로 각 LC H3 Extend. 대신 after_part를 연결하면 스스로 셉니다."
+      },
+      "max_seconds": {
+        "tooltip": "파트당 새 영상의 최대 초. 닿는 범위에 문장 끝이 있으면 거기서, 없으면 쉼에서 자릅니다. 8~10초가 가장 안정적입니다. VRAM이 적으면 6~8초."
+      },
+      "overlap": {
+        "tooltip": "LC H3 Extend 노드와 같은 겹침."
+      },
+      "speaker": {
+        "tooltip": "프롬프트에서 대사를 말하는 사람: she, he, the old man, Lisa 등."
+      },
+      "timings": {
+        "tooltip": "선택: LC H3 Dialogue의 cues(또는 LC Dialogue의 timings). 각 대사의 톤이 프롬프트에 들어가(she says sadly, close to tears…) 얼굴이 목소리의 감정을 연기합니다. 목소리가 둘 이상이면 각 대사에 말하는 사람 이름이 들어갑니다."
+      },
+      "lead_in": {
+        "name": "앞부분 무음",
+        "tooltip": "첫 단어 앞의 무음. 플레이어와 블루투스 오디오는 늦게 켜져서 이게 없으면 첫 단어가 잘립니다. 말하기 전 한 박자 쉬는 효과도 있습니다."
+      },
+      "sound_pipe": {
+        "tooltip": "LC Sound Pipe: 녹음, 단어, cues, 계획을 한 줄로. 연결하면 audio, words_json, timings, speaker, lead_in, max_seconds, overlap을 대신해 모든 파트가 같은 계획을 읽습니다."
+      },
+      "after_part": {
+        "tooltip": "이 클립 바로 앞 클립의 파트 번호(이전 Line Cuts의 part 출력). 연결하면 이 파트가 스스로 번호를 셉니다: 구간을 붙여 넣기만 하면 됩니다."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "이 파트의 녹음 구간. 클립 끝까지 무음으로 채웁니다. 파트 1: LC H3 Audio Sync의 audio(start_seconds 0). 파트 2 이후: LC H3 Extend의 line(speech_start 0)."
+      },
+      "1": {
+        "tooltip": "이 파트의 클립 길이(프레임)(파트 1: H3 Image to Video / latent 길이)."
+      },
+      "2": {
+        "tooltip": "파트 2 이후: LC H3 Extend의 seconds."
+      },
+      "3": {
+        "tooltip": "이 파트의 시간 붙은 대사(At 1.2 seconds, she says, \"...\"), 이 클립 자체의 시계 기준. sound pipe에 Moviemaker의 segments가 있으면: 그 세그먼트에 각 대사의 톤을 더한 것."
+      },
+      "4": {
+        "tooltip": "녹음에 필요한 파트 수: 체인의 클립 수."
+      },
+      "5": {
+        "tooltip": "각 파트가 녹음의 어디서 시작하고 끝나는지."
+      },
+      "6": {
+        "tooltip": "녹음에 이 파트가 필요하면 True. LC Boolean Switch에 연결합니다(on_true = 이 파트의 Join, on_false = 그 앞의 클립): 짧은 녹음이면 필요 없는 파트를 건너뜁니다."
+      },
+      "7": {
+        "tooltip": "이 파트의 번호: 다음 Line Cuts의 after_part에 연결합니다."
+      },
+      "8": {
+        "tooltip": "각 파트의 컷(JSON): LC Vision Moviemaker의 plan에 연결합니다."
+      }
+    }
+  },
+  "LCSoundPipe": {
+    "display_name": "LC Sound Pipe 🔊",
+    "description": "녹음과 그 음성 정보(단어 시간, 대사, 톤, 화자)를 한 줄로 묶고, 각 클립의 시작과 끝을 한 번만 계산합니다. 모든 립싱크 구간이 같은 계획을 읽습니다.",
+    "inputs": {
+      "audio": {
+        "tooltip": "전체 녹음(LC Load Audio, LC H3 Dialogue 또는 직접 만든 것)."
+      },
+      "words_json": {
+        "tooltip": "LC Transcribe의 words_json: 각 단어의 시간."
+      },
+      "speaker": {
+        "tooltip": "목소리가 하나일 때 대사를 말하는 사람: she, he, the old man, Lisa 등."
+      },
+      "max_seconds": {
+        "tooltip": "클립당 새 영상의 최대 초. 8~10초가 가장 안정적입니다. VRAM이 적으면 6~8초."
+      },
+      "overlap": {
+        "tooltip": "LC H3 Extend / Showrunner 세그먼트와 같은 겹침."
+      },
+      "lead_in": {
+        "tooltip": "첫 단어 앞의 무음. 플레이어가 첫 단어를 자르지 않고, 말하기 전 한 박자 쉬는 효과도 있습니다."
+      },
+      "transcript": {
+        "tooltip": "시간이 붙은 대사(LC Transcribe 또는 LC Load Audio의 transcript). LC Vision Moviemaker가 읽습니다."
+      },
+      "cues": {
+        "tooltip": "LC H3 Dialogue의 cues(또는 LC Load Audio의 cues): 각 대사의 톤과 화자."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "녹음, 단어, cues, 계획을 한 줄로."
+      },
+      "1": {
+        "tooltip": "각 클립의 컷(JSON): LC Vision Moviemaker의 plan에 연결합니다."
+      },
+      "2": {
+        "tooltip": "녹음에 필요한 클립 수."
+      }
+    }
+  },
+  "LCSoundPipeEdit": {
+    "display_name": "LC Sound Pipe Edit 🔊",
+    "description": "sound pipe에서 연결한 것만 바꿉니다: 같은 길이로 정리한 오디오, 대사, 톤, 또는 Moviemaker의 프롬프트.",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "바꿀 sound pipe."
+      },
+      "audio": {
+        "tooltip": "길이와 타이밍이 같은 오디오만(레벨 조정, 정리): pipe 안의 모든 시간이 그대로 유지됩니다."
+      },
+      "transcript": {
+        "tooltip": "새 시간 붙은 대사."
+      },
+      "cues": {
+        "tooltip": "새 cues(톤)."
+      },
+      "segments_json": {
+        "tooltip": "LC Vision Moviemaker의 segments_json: 클립마다 프롬프트 하나. Line Cuts는 일반 시간 붙은 대사 대신 이것을 씁니다(각 대사의 톤 추가)."
+      }
+    }
+  },
+  "LCSoundPipeOut": {
+    "display_name": "LC Sound Pipe Out 🔊",
+    "description": "sound pipe를 풉니다: 녹음, 단어 시간, 대사, 톤, 화자, 앞부분 무음, 계획.",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "풀 sound pipe."
+      }
+    }
+  },
+  "LCH3LipSyncPlan": {
+    "display_name": "LC H3 Lip Sync Plan 🎙🎞️",
+    "description": "어떤 길이의 녹음이든 한 번 실행에 짧은 세그먼트 하나씩 립싱크합니다: sound pipe를 LC H3 Segment, Segment Save, Assemble용 Showrunner 계획으로 바꿉니다. 각 세그먼트는 앞 세그먼트에서 이어지고, 그 구간의 녹음이 사운드에 고정됩니다.",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "LC Sound Pipe(LC Sound Pipe Edit를 쓰면 Moviemaker의 segments 포함)."
+      },
+      "project": {
+        "tooltip": "프로젝트 폴더(output/LC_H3/<project>). 새 녹음이나 새 프롬프트면 세그먼트를 처음부터 다시 하고, 이전 것은 takes_old_<시간>으로 옮깁니다."
+      },
+      "scene": {
+        "tooltip": "화면에 누가 어디에 있는지: 외모, 옷, 장소, 조명, 카메라. 모든 세그먼트에 들어갑니다. 대사는 빼세요: 녹음에서 들어옵니다."
+      },
+      "start_picture": {
+        "tooltip": "세그먼트 1의 첫 프레임(그녀의 모습과 장소). 연결하지 않으면 LC H3 Segment의 first_frame을 연결하세요."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Showrunner 계획: LC H3 Segment와 LC H3 Assemble에 연결합니다."
+      },
+      "1": {
+        "tooltip": "각 세그먼트가 맡은 녹음 구간."
+      },
+      "2": {
+        "tooltip": "녹음에 필요한 세그먼트 수."
       }
     }
   }

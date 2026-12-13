@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.9 · **53 nodes**
+* **Version:** 0.7.10 · **58 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -84,6 +84,7 @@ Edit node sockets, top → bottom:
 * `av_pipe` (`LC_AV_PIPE`)
 * video, audio, frame_rate, duration, sample_rate, width, height, frame_count
 * positive / negative, seed, total_steps, sampler_name, models
+* latent, part (the lip sync chain: the last clip's latent for the next Extend, and which part of the recording it played)
 
 Wired slots override; empty slots pass through.
 
@@ -155,7 +156,7 @@ Shows a progress bar per tile (also on the MiniMax Video VAE, which tiles itself
 
 **preview / pause** plays only that cut. Drag the two handles on the timeline (after one preview so file length is known).
 
-What LC Save Audio made shows in the list too, marked `[output]`. So do the pack's test voices (`voices/...`). **transcript** brings back the .txt / .srt saved next to the clip, only the lines inside the cut. Empty when there is none (run LC Transcribe instead).
+What LC Save Audio made shows in the list too, marked `[output]`. So do the pack's test voices (`voices/...`). **transcript** brings back the .txt / .srt saved next to the clip, only the lines inside the cut. Empty when there is none (run LC Transcribe instead). **cues** does the same for the .cues.json (each line's tone), for LC Sound Pipe.
 
 ---
 
@@ -163,7 +164,7 @@ What LC Save Audio made shows in the list too, marked `[output]`. So do the pack
 
 Make a voice, give it feelings, and have a cast read a script. Everything is built in: no other packs.
 
-Example workflow: `LC Voice Studio V2.1.1 (Minimax)` (MiniMax H3), with a guided tour.
+Example workflow: `LC Voice Studio V3.0 (Minimax)` (MiniMax H3), with a guided tour.
 
 ### 🛑🚫✋ Read first
 
@@ -184,6 +185,7 @@ ComfyUI/
 
 **LC Save Audio 💽**
 - Wire **voice_name** in and it also saves the voice as `models/voices/<voice_name>.wav`, a speaker for LC H3 Dialogue and LC H3 Voice Design.
+- Wire LC H3 Dialogue's **cues** in and each line's tone is saved next to the clip (`.cues.json`). LC Load Audio brings it back, so a lip sync movie made later still acts the feelings.
 
 **LC Load Voice 🎙️**
 - One speaker per node; **voice_name** is the name the script uses. Chain several for the whole cast on one wire. Feeds LC H3 Dialogue.
@@ -350,13 +352,43 @@ LC Showrunner Library/
 - **info** says what it found, shot by shot.
 - About 2 seconds for a 5 second shot on a 5090. Same RIFE models as LC Frame Interpolate.
 
+**Lip sync 🎙**
+- Example workflow: `H3 Lip Sync Long Movie V1.0` (with a guided tour). Make the recording in `LC Voice Studio V3.0 (Minimax)`: its saved scene carries each line's tone.
+
+**LC H3 Line Cuts (BETA) 🎙**
+- One long recording (a monologue, an LC H3 Dialogue scene, a real voice) lip-synced over a chain of H3 clips: **LC H3 Audio Sync** on the first clip, **LC H3 Extend** on every clip after it.
+- Cuts land on a sentence end, else in a pause. The pauses come from the sound itself, so a clip ends inside the quiet and nothing is padded mid-sentence. A line is never split.
+- **max_seconds** is a hard cap: no part runs longer. 8 to 10 s holds best; 6 to 8 for low VRAM.
+- Wire a **sound_pipe** (below) and it brings the recording, words, tones and plan. Plain **audio** + **words_json** still works.
+- **after_part**: wire the AV pipe's **part** in and the node counts itself (part = after_part + 1). Copy an Extend section as many times as you like.
+- **needed** is False once the recording is used up. Feed it to an **LC Boolean Switch** and the extra sections pass the film through without rendering.
+- Outputs per part:
+    - Part 1: **line** → Audio Sync's **audio** (start_seconds 0), **length** → the first clip's length.
+    - Part 2 and on: **line** → Extend's **line** (speech_start 0), **seconds** → Extend's **seconds**.
+    - **prompt** is that part's timed lines, or LC Vision Moviemaker's segment for it with each line's tone added.
+- **timings** (optional): LC H3 Dialogue's **cues** or LC Dialogue's timings. The feeling in each line goes into the prompt ("she says sadly, close to tears", "angrily", "happily, smiling"). With two or more speakers, each line names who says it.
+- **lead_in** (default 0.6 s): silence before the first word. Players and Bluetooth audio wake up late and swallow the first word without it.
+
+**LC Sound Pipe 🔊 / Edit / Out**
+- One wire for a recording and everything about it: audio, word times, lines, tones, speaker, lead_in and the cut plan. Put it on a Set node and every lip sync section reads the same thing.
+- **LC Sound Pipe** works out the plan once (**max_seconds**, **overlap**, **lead_in**). **parts** says how many clips the recording needs.
+- **LC Sound Pipe Edit** changes only what you wire: cleaned audio (same length), new lines, new tones, or LC Vision Moviemaker's **segments_json** (one prompt per clip).
+- **LC Sound Pipe Out** unpacks it for anything else.
+- On disk it is LC Save Audio's set: .flac + .txt / .srt + .cues.json.
+
+**LC H3 Lip Sync Plan (BETA) 🎙🎞️**
+- Turns a sound pipe into an **LC H3 Make** plan: one segment per part, each with its own stretch of the recording locked to the lips. Make renders one segment per run from disk, so a 2 minute lip sync movie runs on small cards.
+- **scene**: who is on screen and where. Moviemaker's prompts are used when the pipe has them.
+- **start_picture**: segment 1's first frame.
+- A new recording or plan starts the project fresh; the old takes move to `takes_old_<time>`.
+
 💡 **Vision Assistant → Movie** (LC Vision) shows all of it in plain words, with one-click redo and Make all remaining.
 
 ---
 
 ## Colors
 
-`web/lc_node_colors.js`: AV family teal (`#2a6a6a` audio, `#1a5a7a` video). Distinct from LC123 sigma `#1c6d6d`. VAE Decode uses stock Comfy red.
+`web/lc_node_colors.js`: AV family teal (`#2a6a6a` audio, `#1a5a7a` video). Distinct from LC123 sigma `#1c6d6d`. VAE Decode and the Tiny VAE loader use stock Comfy red.
 
 `web/lc_color.js` is the launch-color helper (does not overwrite a saved color).
 

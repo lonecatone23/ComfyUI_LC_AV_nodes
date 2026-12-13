@@ -1562,7 +1562,7 @@ class LCH3Segment:
                 "seed": ("INT", {"default": 8675309, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "control_after_generate": True, "tooltip": "Passed through to your sampler and saved with the segment. Change it to redo a segment."}),
                 "carry_on_line": ("BOOLEAN", {"default": True, "tooltip": "CONTINUE segments: adds a line telling H3 the opening is the previous moment carrying straight on."}),
                 "color_match": ("FLOAT", {"default": 0.5, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Keeps the color steady across the joins of one continuous scene: the carried frames are pulled a little toward the start of the scene (the last CUT). 0.5 smooths the color jumps at the joins; raise it when Make's info flags a scene drifting. 0 = off."}),
-                "memory": (["clip", "on", "off"], {"default": "clip", "tooltip": "Keeps the cast the same. clip: about 1 s of segment 1 (picture and sound) goes in as a video reference so faces, hair, clothes and voices stay the same, on a CUT written into the story, and as a gentle nudge on any CONTINUE that starts with no clear face (or after a segment whose face drifted). on: a still portrait from segment 1 (or memory_image). off: the style text alone."}),
+                "memory": (["clip", "on", "off", "clip every segment"], {"default": "clip", "tooltip": "Keeps the cast the same. clip: about 1 s of segment 1 (picture and sound) goes in as a video reference so faces, hair, clothes and voices stay the same, on a CUT written into the story, and as a gentle nudge on any CONTINUE that starts with no clear face (or after a segment whose face drifted). on: a still portrait from segment 1 (or memory_image). off: the style text alone. clip every segment: the clip goes into every CONTINUE too. Best for long one-take films (lip sync): faces hold much longer, each segment takes about 25% longer. Still drifts: about 13 to 15 segments before the face changes."}),
                 "memory_gap": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 30.0, "step": 0.5, "tooltip": "Seconds of empty time H3 sees between the memory and the start of the cut. Without a gap H3 treats the memory as the moment just before the cut and opens on its pose. 5 s worked in tests. 0 = stock H3."}),
             },
             "optional": {
@@ -1650,8 +1650,11 @@ class LCH3Segment:
         # a CONTINUE segment carries the face through its guide frames, unless those frames show none (walked away,
         # turned round) or the segment before already drifted: then it gets the memory too, or it invents a new face
         reanchor = ""
+        every = memory == "clip every segment"  # 12-12 bench: 21 segments held 0.60-0.66 to 8, ~0.50 from 12 (no anchor: 0.23)
+        if every:
+            memory = "clip"
         if memory == "clip" and cont:
-            reanchor = _needs_reanchor(folder, i, width, height)
+            reanchor = "memory every segment" if every else _needs_reanchor(folder, i, width, height)
         if memory == "clip" and (not cont or reanchor) and i > 1 and os.path.exists(_seg_path(folder, 1, "_memory_clip.mp4")):
             head = _seg_path(folder, 1, "_memory_head.mp4")
             cast = _cast_size(folder, width, height)
@@ -1855,6 +1858,8 @@ class LCH3Segment:
         for a in (shot_refs or {}).get("lock", []):  # a locked line is already in the sound: quoted, not voiced again
             prompt = re.sub(r"<d>\[English\]\s*(.*?)\s*</d>",
                             lambda m: f'"{m.group(1)}"' if _says_line(a.get("text", ""), [m.group(1)]) else m.group(0), prompt)
+        if shot.get("lip_line"):  # LC H3 Lip Sync Plan: the whole recording is in the sound, every line quoted, none voiced again
+            prompt = re.sub(r"<d>\[English\]\s*(.*?)\s*</d>", lambda m: f'"{m.group(1)}"', prompt)
 
         images, keyframes, ref_items, refs_out = [], [], [], []
         for p in (shot_refs or {}).get("pictures", []):  # pictures come first in H3's reference order
@@ -1907,6 +1912,14 @@ class LCH3Segment:
             at = _line_time(action, a.get("text", ""))
             latent = _lock_line(latent, audio_vae, a["audio"], at)
             locked.append(f"{a['name']} at {at:g} s")
+        lip = shot.get("lip_line")
+        if lip:  # LC H3 Lip Sync Plan: this segment's stretch of the recording, locked from its second to the end
+            lp = _abs_input(str(lip.get("file", "")))
+            if not lp or not os.path.isfile(lp):
+                raise ValueError(f"[LC H3] Segment {i}'s recording {lip.get('file')} isn't there. Run LC H3 Lip Sync Plan again.")
+            at = float(lip.get("at", 0.0))
+            latent = _lock_line(latent, audio_vae, _read_wav(lp), at)
+            locked.append(f"recording at {at:g} s")
         carry = ""
         if cont:
             tail_mp4 = _seg_path(folder, i - 1, "_tail.mp4")
@@ -2478,8 +2491,13 @@ class LCH3Assemble:
                             frames[ovl:ovl + m] = win[nb:]  # this segment's own array, read just above
                         new_a = aud[:, int(round((ovl - nb) * spf)):int(round(ovl * spf))]
                         ln = min(new_a.shape[1], held_a.shape[1])
-                        ta = np.linspace(0, 1, ln, dtype=np.float32)
-                        audio_out.append(held_a[:, :ln] * np.cos(ta * np.pi / 2) + new_a[:, :ln] * np.sin(ta * np.pi / 2))
+                        if any(str(x).startswith("recording at") for x in seg.get("locked_lines") or []):
+                            # lip sync: the opening is H3 saying the old ending again in its own timing; the old
+                            # segment's sound is the real recording, so it plays on (a crossfade doubles a word)
+                            audio_out.append(held_a)
+                        else:
+                            ta = np.linspace(0, 1, ln, dtype=np.float32)
+                            audio_out.append(held_a[:, :ln] * np.cos(ta * np.pi / 2) + new_a[:, :ln] * np.sin(ta * np.pi / 2))
                         try:
                             sound_ovl[i] = _seam_audio.overlap_metrics(held_a[:, :ln], new_a[:, :ln], sr)
                         except Exception:

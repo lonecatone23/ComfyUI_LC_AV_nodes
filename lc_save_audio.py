@@ -101,6 +101,8 @@ class LCSaveAudio:
                 "voice_name": ("STRING", {"forceInput": True, "tooltip": "From LC Voice Shaper: also saves the "
                                           "sound as models/voices/<name>.wav, a speaker for LC Dialogue (replaces "
                                           "one with that name). Empty = not saved as a voice."}),
+                "cues": ("STRING", {"forceInput": True, "tooltip": "LC H3 Dialogue's cues: saved next to the sound as "
+                                    ".cues.json, so each line's tone comes along when LC Load Audio loads it (lip sync)."}),
             },
             "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
@@ -110,11 +112,11 @@ class LCSaveAudio:
     OUTPUT_NODE = True
     FUNCTION = "save"
     CATEGORY = "LC AV/audio"
-    DESCRIPTION = "Save audio as FLAC, WAV, MP3 or Opus with the workflow inside, plus the transcript as .txt / .srt."
+    DESCRIPTION = "Save audio as FLAC, WAV, MP3 or Opus with the workflow inside, plus the transcript as .txt / .srt and LC H3 Dialogue's cues as .cues.json."
 
     def save(self, audio, filename_prefix="audio/LC", format="flac", quality="192k", save_output=True,
              embed_workflow=True, transcript_file="txt + srt", transcript=None, voice_name=None, prompt=None,
-             extra_pnginfo=None):
+             extra_pnginfo=None, cues=None):
         import folder_paths
         from comfy.cli_args import args
 
@@ -148,6 +150,8 @@ class LCSaveAudio:
                 srt = to_srt(transcript)
                 if srt:
                     open(stem + ".srt", "w", encoding="utf-8").write(srt + "\n")
+        if save_output and cues and str(cues).strip():
+            open(os.path.splitext(path)[0] + ".cues.json", "w", encoding="utf-8").write(str(cues).strip() + "\n")
         saved = path if save_output else ""
         if voice_name and voice_name.strip():
             import re
