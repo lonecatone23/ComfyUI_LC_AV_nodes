@@ -44,10 +44,37 @@ PRESETS = {
 
 
 
+def _pyworld():
+    """pyworld 0.3.4 and older import pkg_resources for their version number, and setuptools 81+ no longer ships it:
+    the import fails even though pyworld is installed. A tiny stand-in from importlib.metadata covers that."""
+    try:
+        import pyworld as pw
+        return pw
+    except ImportError as e:
+        err = e
+    import sys
+    import types
+    if "pkg_resources" not in sys.modules:
+        try:
+            import pkg_resources  # noqa: F401
+        except ImportError:
+            from importlib.metadata import version
+
+            shim = types.ModuleType("pkg_resources")
+            shim.get_distribution = lambda name: types.SimpleNamespace(version=version(name))
+            sys.modules["pkg_resources"] = shim
+    try:
+        import pyworld as pw
+        return pw
+    except ImportError as e2:
+        raise RuntimeError("LC Voice Shaper needs the pyworld package (MIT), 0.3.5 or newer: python -m pip install -U "
+                           f"pyworld in ComfyUI's Python, then restart. Import error: {e2 or err}") from e2
+
+
 def _pitch_range(x64, sr):
     """The speaker's own pitch range, so the tracker never loses the voice (a floor above it or a ceiling below it
     turns into static). A quick wide DIO pass, then the 5th / 95th percentile with headroom."""
-    import pyworld as pw
+    pw = _pyworld()
     f0, t = pw.dio(x64, sr, f0_floor=50.0, f0_ceil=1100.0, frame_period=FRAME_MS)
     f0 = pw.stonemask(x64, f0, t, sr)
     v = f0[f0 > 0]
@@ -80,11 +107,7 @@ def _move_pitch(f0, t, pitch, lively):
 
 def _world(x, sr, pitch, size, lively, speed, tremble, breath):
     """One channel through WORLD: analyse, move pitch / vocal tract / breath / timing, then synthesize."""
-    try:
-        import pyworld as pw
-    except ImportError as e:
-        raise RuntimeError("LC Voice Shaper needs the pyworld package (MIT). Install it in ComfyUI's Python "
-                           "(python -m pip install pyworld) and restart.") from e
+    pw = _pyworld()
     x64 = np.ascontiguousarray(x, dtype=np.float64)
     fmin, fmax = _pitch_range(x64, sr)
     f0, t = pw.harvest(x64, sr, f0_floor=float(fmin), f0_ceil=float(fmax), frame_period=FRAME_MS)

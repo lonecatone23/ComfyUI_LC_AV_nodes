@@ -1,2 +1,2 @@
-pyworld
+pyworld>=0.3.5
 imageio-ffmpeg

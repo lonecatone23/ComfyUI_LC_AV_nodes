@@ -425,9 +425,9 @@ class LCH3Dialogue:
             },
         }
 
-    RETURN_TYPES = ("AUDIO", "AUDIO", "STRING", "STRING", "STRING", "STRING")
-    RETURN_NAMES = ("audio", "clips", "script", "transcript", "cues", "info")
-    OUTPUT_IS_LIST = (False, True, False, False, False, False)
+    RETURN_TYPES = ("AUDIO", "AUDIO", "STRING", "STRING", "STRING", "STRING", "STRING")
+    RETURN_NAMES = ("audio", "clips", "script", "transcript", "cues", "info", "prompts")
+    OUTPUT_IS_LIST = (False, True, False, False, False, False, False)
     OUTPUT_TOOLTIPS = ("The scene: every line in order with its gaps and pauses, mono. One file.",
                        "Every take on its own, trimmed, in order (a list: the next node runs once per clip, e.g. LC Save "
                        "Audio saves cue_001, cue_002 ...).",
@@ -436,7 +436,9 @@ class LCH3Dialogue:
                        "The cue sheet (JSON): per take the speaker, words, start and measured seconds, and the picture "
                        "shot it needs (voice_at, shot_seconds, shot_frames), plus the total. For building a timeline "
                        "around the real speech.",
-                       "Per take: seconds spoken, frames, seed, what was fixed, which takes came from memory.")
+                       "Per take: seconds spoken, frames, seed, what was fixed, which takes came from memory.",
+                       "The exact H3 prompt each take was rendered with (the <d> dialogue line included), one block per "
+                       "take. For checking or copying into your own H3 prompt.")
     FUNCTION = "make"
     CATEGORY = "LC AV/voice"
     DESCRIPTION = ("A spoken scene from a script, one MiniMax H3 take per line with each speaker's saved voice, joined in order. "
@@ -504,7 +506,7 @@ class LCH3Dialogue:
         import comfy.utils
         pbar = comfy.utils.ProgressBar(n_takes)
         mid = id(model)
-        sr_out, parts, clips, rows, info, cues = None, [], [], [], [], []
+        sr_out, parts, clips, rows, info, cues, prompts = None, [], [], [], [], [], []
         levels, pool = [], []
         t, k, after_take = 0.0, 0, False
         pending_pause = None
@@ -516,6 +518,7 @@ class LCH3Dialogue:
             frames = _frames(words)
             s = int(seed) + k
             prompt = _prompt(ln["desc"], ln["tone"], words, ln["language"], room)
+            prompts.append(f"--- take {k + 1}: {ln['name']} ---\n{prompt}")
             key = hashlib.sha1(json.dumps([prompt, frames, s, mid, _voice_key(voice),
                                            p.get("total_steps"), p.get("sampler_name"), p.get("scheduler")]).encode()).hexdigest()
             cached = key in _TAKES
@@ -582,7 +585,7 @@ class LCH3Dialogue:
         text = "\n".join(info + ([""] + notes if notes else []) + [f"\n{n_takes} takes, {t:.1f} s"])
         cue_sheet = json.dumps({"seconds": round(t, 3), "cues": cues}, ensure_ascii=False, indent=1)
         return {"ui": {"text": [text]},
-                "result": (audio, clip_list, "\n".join(used), "\n".join(rows), cue_sheet, text)}
+                "result": (audio, clip_list, "\n".join(used), "\n".join(rows), cue_sheet, text, "\n\n".join(prompts))}
 
 
 NODE_CLASS_MAPPINGS = {NODE_ID: LCH3Dialogue}

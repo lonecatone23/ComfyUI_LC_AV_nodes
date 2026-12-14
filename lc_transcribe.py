@@ -97,8 +97,29 @@ def _device(device):
     return device
 
 
+def _torchcodec_guard():
+    """transformers' speech pipeline imports torchcodec whenever it is installed. A torchcodec built for another torch
+    (or missing FFmpeg DLLs) then crashes Transcribe, though we pass plain decoded audio. If it won't load, the pipeline
+    is told it isn't there."""
+    try:
+        import torchcodec.decoders  # noqa: F401
+        return
+    except Exception:
+        pass
+    import sys
+    sys.modules.pop("torchcodec", None)
+    sys.modules.pop("torchcodec.decoders", None)
+    import transformers.pipelines.automatic_speech_recognition as asr_mod
+    import transformers.utils.import_utils as iu
+    for mod in (asr_mod, iu):
+        if hasattr(mod, "is_torchcodec_available"):
+            mod.is_torchcodec_available = lambda: False
+
+
 def _load(name, device):
     import torch
+
+    _torchcodec_guard()
 
     device = _device(device)
     key = (name, device)
