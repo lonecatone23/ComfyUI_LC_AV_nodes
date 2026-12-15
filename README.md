@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.12 · **58 nodes**
+* **Version:** 0.7.14 · **59 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -351,6 +351,12 @@ LC Showrunner Library/
 - Put it before **LC Frame Interpolate**. RIFE to 48 fps alone only splits each jump in two.
 - **info** says what it found, shot by shot.
 - About 2 seconds for a 5 second shot on a 5090. Same RIFE models as LC Frame Interpolate.
+
+**LC H3 Clip Window ✂️**
+- Cuts a part out of a clip for H3: **start_seconds** + **seconds**, at 24 fps on H3's frame grid. The sound is cut to match.
+- **seconds**: 2 to 15. 10 or less keeps the most detail.
+- **length** goes into the generation length. A window that runs past the end of the clip holds the last frame.
+- Used in `H3 Character Replace` and `H3 Motion Transfer`.
 
 **Lip sync 🎙**
 - Example workflow: `H3 Lip Sync Long Movie V1.0` (with a guided tour). Make the recording in `LC Voice Studio V3.0 (Minimax)`: its saved scene carries each line's tone.
