@@ -178,7 +178,7 @@ def _free_name(name: str) -> str:
 def _safe_member(m: str) -> str | None:
     """A zip entry as a clean relative path under one of the three tops, or None (absolute, .., drive, odd top)."""
     m = m.replace("\\", "/")
-    if m.startswith("/") or re.match(r"^[A-Za-z]:", m) or any(p in ("..", "") for p in m.rstrip("/").split("/")):
+    if m.startswith("/") or ":" in m or any(p in ("..", "") for p in m.rstrip("/").split("/")):
         return None
     return m if m == "lc_export.json" or m.split("/", 1)[0] in ("project", "input", "output") else None
 
@@ -233,6 +233,17 @@ def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
         if not target or len(target) > 80:
             raise ValueError("The project needs a short folder name.")
         folder = os.path.join(_root(), target)
+        real_folder = os.path.realpath(folder)
+        for m, _ in members:  # every destination checked before anything is written: one bad member refuses the zip
+            top, rel = m.split("/", 1) if "/" in m else (m, "")
+            if top == "project":
+                ok = _inside(os.path.join(folder, *rel.split("/")), real_folder)
+            elif top in ("input", "output"):
+                ok = _inside(os.path.join(dirs[top], *rel.split("/")), dirs[top])
+            else:
+                ok = True  # lc_export.json: read only, never written
+            if not ok:
+                raise ValueError(f"Unsafe path in the zip: {m}")
         if os.path.exists(folder):
             if not overwrite:
                 raise NameTaken(target, _free_name(target))

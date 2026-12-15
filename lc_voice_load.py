@@ -38,7 +38,13 @@ def _path(name):
         return p
     import folder_paths
 
-    cand = os.path.join(folder_paths.get_input_directory(), name)
+    base = os.path.realpath(folder_paths.get_input_directory())
+    cand = os.path.realpath(os.path.join(base, name))
+    try:
+        if os.path.commonpath([cand, base]) != base:
+            return None
+    except ValueError:  # another drive
+        return None
     return cand if os.path.isfile(cand) else None
 
 

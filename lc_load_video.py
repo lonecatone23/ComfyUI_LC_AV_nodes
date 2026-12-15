@@ -23,17 +23,35 @@ import folder_paths
 from .lc_save_video import _encode_ffmpeg, _ffmpeg_bin, _frame_order
 
 
+def _bases():
+    return (folder_paths.get_output_directory(), folder_paths.get_input_directory(), folder_paths.get_temp_directory())
+
+
+def _inside(path):
+    """path as a real path when it sits in ComfyUI's output, input or temp folder, else ""."""
+    real = os.path.realpath(path)
+    for base in _bases():
+        b = os.path.realpath(base)
+        try:
+            if os.path.commonpath([real, b]) == b:
+                return real
+        except ValueError:  # another drive
+            continue
+    return ""
+
+
 def _resolve(path):
+    """A video in ComfyUI's output, input or temp folder (absolute, or relative to one of them). Anything else is
+    refused ("")."""
     p = str(path or "").strip().strip('"')
     if not p:
         return ""
-    if os.path.isfile(p):
-        return p
-    for base in (folder_paths.get_output_directory(), folder_paths.get_input_directory(), folder_paths.get_temp_directory()):
-        q = os.path.join(base, p)
-        if os.path.isfile(q):
-            return q
-    return p
+    cands = [p] if os.path.isabs(p) else [os.path.join(base, p) for base in _bases()]
+    for q in cands:
+        real = _inside(q)
+        if real and os.path.isfile(real):
+            return real
+    return ""
 
 
 def probe(path):
