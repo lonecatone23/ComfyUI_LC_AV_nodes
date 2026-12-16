@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.14 · **59 nodes**
+* **Version:** 0.7.15 · **58 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -45,7 +45,7 @@ Optional example graph: `workflows/LC_AV Node Examples.json`
 | LC Pipe → AV Pipe 🔌 | `LCPipeToAvPipe` | One `LC_PIPE` in, one `LC_AV_PIPE` out. Shared keys only. |
 | LC Create Video 🎬 | `LCCreateVideo` | IMAGE batch + fps (+ optional AUDIO) → `LC_AV_PIPE`. Does not encode a file. |
 | LC Save Video 💾 | `LCSaveVideo` | ffmpeg encode. Inputs: images, audio, av_pipe, metadata, relay. No `LC_PIPE` socket. **relay** (from LC Relay VSR Upscale, MaskMaker) saves the upscaled video a few frames at a time so it never fills your RAM (5 s at 4x: 0.3 GB instead of about 12 GB); with Relay bypassed, images is saved instead. Writes the ComfyUI prompt + workflow into the mp4 for CivitAI; **civitai_lookup** links your models and LoRAs too. |
-| LC Load Video 🎞️ | `LCLoadVideo` | A video file in, its frames, sound and frame rate out, exactly as the file has them. Streams with a progress bar; Cancel works. |
+| LC Load Video 🎞️ | `LCLoadVideo` | A video file in, its frames, sound and frame rate out. Trim bar with start and finish pictures; **fit_to_model** matches MiniMax H3, Wan 2.2 or LTX. Streams with a progress bar; Cancel works. |
 | LC Preview Video 📺 | `LCPreviewVideo` | Plays a video file, or frames with their sound, on the node. Nothing saved to output. |
 | LC Save Video Metadata 🏷️ | `LCSaveVideoMetadata` | `LC_SAVE_META` + A1111 `parameters`. Works with Save Video or LC123 Save Image. |
 | LC Final Frame 🖼️ | `LCFinalFrame` | Last frame of an IMAGE batch. |
@@ -96,10 +96,24 @@ No **civitai_air** on the pipe. Paste AIR on **Save Video Metadata**.
 
 ## Load Video 🎞️
 
-Path in (a full path, or one inside ComfyUI's output or input folder): every frame at the file's own size, its sound and its frame rate out. Nothing to set: no resizing, frame skipping or trimming. Frames stream in through ffmpeg with a progress bar, and Cancel stops it. Wire LC H3 Make's video straight in.
+A video in, its frames, sound and frame rate out. Keep the whole clip or just a part, and hand it over the way your model wants it.
 
-- 📂 **choose video to upload**: opens your computer's file browser, like ComfyUI's own load nodes. The video is copied into the input folder and loaded from there. Dropping a video file on the node does the same. A pasted path loads in place (no copy).
-- **audio_only**: the whole soundtrack and just the middle frame, for pulling a voice out of a video (a few MB of RAM in place of about 24 GB on a 26 s 1696 x 928 clip).
+- **Trim bar:** drag the two handles to the start and finish you want. The pictures under the bar show both frames, and the line below says what comes out ("4.00 s of 6.03 s → 65 frames at 16 fps"). Only that part is read, so a long video doesn't fill your RAM. **start_time** / **end_time** are the same cut in seconds (end_time 0 = the end of the video).
+- **fit_to_model:** the clip comes out at the model's frame rate, in the nearest length it accepts, with the sound cut to match. Wire **frame_count** into the model's length.
+
+| fit_to_model | Frame rate | Lengths |
+| --- | --- | --- |
+| Original | the file's own | any |
+| MiniMax H3 | 24 | 17n + 5 |
+| Wan 2.2 | 16 | 4n + 1 |
+| Wan 2.2 5B | 24 | 4n + 1 |
+| LTX | 24 | 8n + 1 |
+
+- **audio_only:** **sound only** loads just the sound of the part you kept, for pulling a voice out of a video. images sends one still frame, and fit_to_model is skipped.
+- **Outputs:** images, audio, **fps** (what comes out), **frame_count**, **seconds**, and **source_fps** (the file's own rate, for going back to it at the end).
+- 📂 **choose video to upload**: opens your computer's file browser, like ComfyUI's own load nodes. The video is copied into the input folder and loaded from there. Dropping a video file on the node does the same. A pasted path inside ComfyUI's input or output folder loads in place (no copy).
+- **Formats:** mp4, mov, m4v, mkv, webm, gif, avi, wmv, flv, mpg and ts, with H.264, H.265, AV1, VP9 or ProRes inside. The pictures come from ffmpeg, so they show even for files your browser can't play.
+- Workflows saved before 0.7.15 open with the whole clip, like before.
 
 ## Preview Video 📺
 
@@ -352,11 +366,11 @@ LC Showrunner Library/
 - **info** says what it found, shot by shot.
 - About 2 seconds for a 5 second shot on a 5090. Same RIFE models as LC Frame Interpolate.
 
-**LC H3 Clip Window ✂️**
-- Cuts a part out of a clip for H3: **start_seconds** + **seconds**, at 24 fps on H3's frame grid. The sound is cut to match.
-- **seconds**: 2 to 15. 10 or less keeps the most detail.
-- **length** goes into the generation length. A window that runs past the end of the clip holds the last frame.
-- Used in `H3 Character Replace` and `H3 Motion Transfer`.
+**Swap a person, copy the moves 🎭🕺**
+- `H3 Character Swap V2.0`: swaps one person in a real clip for the person in your picture.
+- `H3 Motion Transfer V2.0`: the person in your picture does the moves from a real clip.
+- Both come with notes and a guided tour. They need this version or newer, for **LC Load Video**'s trim bar.
+- LC H3 Clip Window is deprecated: the trim bar does its job. It's hidden from search, and old workflows that use it still run.
 
 **Lip sync 🎙**
 - Example workflow: `H3 Lip Sync Long Movie V1.0` (with a guided tour). Make the recording in `LC Voice Studio V3.0 (Minimax)`: its saved scene carries each line's tone.

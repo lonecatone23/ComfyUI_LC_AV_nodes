@@ -25,6 +25,8 @@ def _grid(frames: int) -> int:
 
 
 class LCH3ClipWindow:
+    DEPRECATED = True  # LC Load Video's trim bar + h3_ready do this: hidden from search, saved workflows still load and run
+
     @classmethod
     def INPUT_TYPES(cls):
         return {
@@ -90,4 +92,4 @@ class LCH3ClipWindow:
 
 
 NODE_CLASS_MAPPINGS = {"LCH3ClipWindow": LCH3ClipWindow}
-NODE_DISPLAY_NAME_MAPPINGS = {"LCH3ClipWindow": "LC H3 Clip Window ✂️"}
+NODE_DISPLAY_NAME_MAPPINGS = {"LCH3ClipWindow": "LC H3 Clip Window ✂️ (deprecated)"}

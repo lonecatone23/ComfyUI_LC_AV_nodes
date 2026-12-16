@@ -1,12 +1,15 @@
 """
 LC Load Video / LC Preview Video
 --------------------------------
-LC Load Video: a video file in, its frames, sound and frame rate out, exactly as the file has them (no resizing, frame
-skipping or trimming). Frames stream in through ffmpeg with a progress bar, and Cancel stops it.
+LC Load Video: a video file in, its frames, sound and frame rate out, at the file's own size. start_time / end_time cut
+it (the node shows a bar with two handles and the start / finish frames, web/lc_load_video_trim.js): only the cut is read,
+so the rest of a long video never sits in RAM. fit_to_model hands the cut over at a video model's frame rate and length. Frames stream in
+through ffmpeg with a progress bar, and Cancel stops it.
 LC Preview Video: plays a video file, or a batch of frames (with sound), on the node.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import shutil
@@ -91,13 +94,65 @@ def probe(path):
     return info
 
 
-def read_frames(path, info):
+AS_IS = "Original"
+# model: (frame rate, length step, length offset). A length is step * n + offset: H3 17n+5, LTX 8n+1, Wan 4n+1.
+MODELS = {
+    "MiniMax H3 (24 fps)": (24, 17, 5),
+    "Wan 2.2 (16 fps)": (16, 4, 1),
+    "Wan 2.2 5B (24 fps)": (24, 4, 1),
+    "LTX (24 fps)": (24, 8, 1),
+}
+
+
+def fit_to(images, audio, src_fps, seconds, model):
+    """The first `seconds` of the frames at the model's rate, in the nearest length it accepts, the sound cut to match.
+    Nearest source frame for every output frame (a blend smears motion); past the end the last frame holds."""
+    fps, step, off = MODELS[model]
+    n = step * max(0, round((seconds * fps - off) / step)) + off
+    t = torch.arange(n, dtype=torch.float64) / fps
+    images = images[torch.clamp(torch.round(t * src_fps).long(), 0, images.shape[0] - 1)]
+    sr = audio["sample_rate"]
+    wave = audio["waveform"][..., :round(n / fps * sr)]
+    short = round(n / fps * sr) - wave.shape[-1]
+    if short > 0:
+        wave = torch.nn.functional.pad(wave, (0, short))
+    return images, {"waveform": wave, "sample_rate": sr}, n, float(fps)
+
+
+def cut_range(info, start_time=0.0, end_time=0.0):
+    """(start, end) in seconds, inside the file. end 0 = to the end. Handles that crossed are swapped."""
+    total = float(info["duration"])
+    a, b = max(0.0, float(start_time or 0.0)), max(0.0, float(end_time or 0.0))
+    if b <= 0 or b > total:
+        b = total
+    if a > b:
+        a, b = b, a
+    return max(0.0, min(a, total - 1.0 / info["fps"])), b
+
+
+def _seek(path, at):
+    """ffmpeg's (before -i, after -i) arguments to start at `at` seconds. A transport stream (.ts) has no index to jump
+    with, so it is read from the top up to that point."""
+    ss = ["-ss", f"{at:.4f}"]
+    return ([], ss) if path.lower().endswith(".ts") else (ss, [])
+
+
+def _cut_args(path, cut):
+    """ffmpeg's (before -i, after -i) arguments for a (start, end) cut; None = the whole file."""
+    if not cut:
+        return [], []
+    before, after = _seek(path, cut[0])
+    return before, [*after, "-t", f"{max(0.001, cut[1] - cut[0]):.4f}"]
+
+
+def read_frames(path, info, cut=None):
     """Frames as IMAGE [N, H, W, 3] float 0..1, streamed one at a time (progress bar, Cancel between frames)."""
+    seek, dur = _cut_args(path, cut)
     w, h = info["width"], info["height"]
     size = w * h * 3
-    proc = subprocess.Popen([_ffmpeg_bin(), "-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+    proc = subprocess.Popen([_ffmpeg_bin(), "-v", "error", *seek, "-i", path, *dur, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=size)
-    pbar = comfy.utils.ProgressBar(info["frames"])
+    pbar = comfy.utils.ProgressBar(max(1, round((cut[1] - cut[0]) * info["fps"])) if cut else info["frames"])
     frames = []
     try:
         while True:
@@ -136,12 +191,13 @@ def read_one_frame(path, info, at):
     return torch.frombuffer(bytearray(raw[:w * h * 3]), dtype=torch.uint8).view(1, h, w, 3).float().div_(255.0)
 
 
-def read_audio(path, info):
+def read_audio(path, info, cut=None):
     """AUDIO {waveform [1, C, S], sample_rate} or None when the file has no sound."""
+    seek, dur = _cut_args(path, cut)
     if not info["sample_rate"]:
         return None
     sr, ch = info["sample_rate"], info["channels"] or 2
-    raw = subprocess.run([_ffmpeg_bin(), "-v", "error", "-i", path, "-vn", "-f", "f32le", "-ac", str(ch), "-ar", str(sr), "pipe:1"],
+    raw = subprocess.run([_ffmpeg_bin(), "-v", "error", *seek, "-i", path, *dur, "-vn", "-f", "f32le", "-ac", str(ch), "-ar", str(sr), "pipe:1"],
                          capture_output=True).stdout
     if not raw:
         return None
@@ -149,14 +205,17 @@ def read_audio(path, info):
     return {"waveform": wave, "sample_rate": sr}
 
 
-def _thumb(frame):
-    from PIL import Image
-
-    tmp = folder_paths.get_temp_directory()
-    os.makedirs(tmp, exist_ok=True)
-    name = f"lc_load_video_{uuid.uuid4().hex[:8]}.png"
-    Image.fromarray((frame.clamp(0, 1) * 255).byte().numpy()).save(os.path.join(tmp, name))
-    return {"filename": name, "subfolder": "", "type": "temp"}
+def frame_jpeg(path, info, at, width=320):
+    """One small JPEG of the frame at `at` seconds, for the trim bar's start / finish pictures."""
+    for back in (0.0, 0.1, 0.5):  # the last frame can sit a little before the file's stated end
+        t = max(0.0, min(at, info["duration"]) - back)
+        before, after = _seek(path, t)
+        raw = subprocess.run([_ffmpeg_bin(), "-v", "error", *before, "-i", path, *after, "-frames:v", "1", "-vf",
+                              f"scale={int(width)}:-2", "-q:v", "4", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
+                             capture_output=True).stdout
+        if raw:
+            return raw
+    return b""
 
 
 class LCLoadVideo:
@@ -168,32 +227,43 @@ class LCLoadVideo:
                                                               "Wire LC H3 Make's video here."}),
             },
             "optional": {
-                "audio_only": ("BOOLEAN", {"default": False, "label_on": "audio + middle frame", "label_off": "every frame",
-                                           "tooltip": "On: the whole soundtrack and only the middle frame, for pulling a "
-                                                      "voice out of a video. Uses a few MB of RAM in place of every frame "
-                                                      "(a 26 s 1696 x 928 clip is about 24 GB)."}),
+                "audio_only": ("BOOLEAN", {"default": False, "label_on": "sound only", "label_off": "video + sound",
+                                           "tooltip": "On: only the sound of the part you kept, for pulling a voice out of a "
+                                                      "video. Saves a lot of RAM. The images output sends one still frame."}),
+                "start_time": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1e7, "step": 0.01,
+                                         "tooltip": "Where the cut starts, in seconds. Drag the left handle on the bar, or type it."}),
+                "end_time": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1e7, "step": 0.01,
+                                       "tooltip": "Where the cut ends, in seconds. 0 = the end of the video. Drag the right handle "
+                                                  "on the bar, or type it."}),
+                "fit_to_model": ([AS_IS, *MODELS], {"default": AS_IS,
+                                                    "tooltip": "The model the clip is for. It comes out at that model's frame rate, in the "
+                                                               "nearest length it accepts, with the sound cut to match. Wire frame_count "
+                                                               "into the model's length. Original = the file's own frame rate."}),
             },
         }
 
-    RETURN_TYPES = ("IMAGE", "AUDIO", "FLOAT", "INT")
-    RETURN_NAMES = ("images", "audio", "fps", "frame_count")
+    RETURN_TYPES = ("IMAGE", "AUDIO", "FLOAT", "INT", "FLOAT", "FLOAT")
+    RETURN_NAMES = ("images", "audio", "fps", "frame_count", "seconds", "source_fps")
     OUTPUT_TOOLTIPS = ("Every frame, at the file's own size.", "The sound (silence as long as the video when the file has none).",
-                       "The file's frame rate.", "How many frames the video has (with audio_only on too).")
+                       "The frames' rate: the file's own, or the model's with fit_to_model set.",
+                       "How many frames come out (with audio_only on: how many the cut has).",
+                       "How long the cut is, in seconds.", "The file's own frame rate, with fit_to_model set too.")
     FUNCTION = "load"
     CATEGORY = "LC AV/io"
-    DESCRIPTION = ("Loads a video file exactly as it is: every frame at its own size, its sound and its frame rate. No resizing, "
-                   "frame skipping or trimming. Streams through ffmpeg with a progress bar, and Cancel works.")
+    DESCRIPTION = ("Loads a video file: every frame at its own size, its sound and its frame rate. Drag the two handles to keep "
+                   "just a part; the start and finish frames show under the bar, and only that part is read. fit_to_model "
+                   "hands it over at the frame rate and length MiniMax H3, Wan 2.2 or LTX takes. Cancel works while it loads.")
 
     @classmethod
-    def IS_CHANGED(cls, path, audio_only=False):
+    def IS_CHANGED(cls, path, audio_only=False, start_time=0.0, end_time=0.0, fit_to_model=AS_IS):
         p = _resolve(path)
         try:
             st = os.stat(p)
-            return f"{p}|{st.st_size}|{st.st_mtime}|{bool(audio_only)}"
+            return f"{p}|{st.st_size}|{st.st_mtime}|{bool(audio_only)}|{start_time}|{end_time}|{fit_to_model}"
         except OSError:
             return p
 
-    def load(self, path, audio_only=False):
+    def load(self, path, audio_only=False, start_time=0.0, end_time=0.0, fit_to_model=AS_IS):
         if not (path or "").strip():
             raise ValueError("[LC Load Video] No video path came in. If it is wired to LC H3 Make, turn Make on: with "
                              "every shot made it just hands over the finished movie, nothing renders again.")
@@ -201,21 +271,32 @@ class LCLoadVideo:
         if not os.path.isfile(p):
             raise FileNotFoundError(f"[LC Load Video] File not found: {path}")
         info = probe(p)
+        src_fps = fps = float(info["fps"])
+        a, b = cut_range(info, start_time, end_time)
+        cut = (a, b) if a > 0 or b < info["duration"] else None  # None: the whole file, read as it always was
+        fit = fit_to_model in MODELS and not audio_only
+        wide = (a, min(info["duration"], b + 0.5)) if cut and fit else cut
         if audio_only:
-            images = read_one_frame(p, info, info["duration"] / 2.0)
-            count = info["frames"]
+            images = read_one_frame(p, info, (a + b) / 2.0)
+            count = max(1, int(round((b - a) * src_fps))) if cut else info["frames"]
         else:
-            images = read_frames(p, info)
+            # model lengths go in steps (H3: 17 frames): read a little past the cut so a rounded-up length has real frames
+            images = read_frames(p, info, wide)
             count = int(images.shape[0])
-        audio = read_audio(p, info)
+        audio = read_audio(p, info, wide)
         sound = audio is not None
         if not sound:  # no sound: silence as long as the video, so audio nodes after it get a real AUDIO, not None
-            n = max(1, int(round(count / float(info["fps"]) * 48000)))
+            n = max(1, int(round(count / src_fps * 48000)))
             audio = {"waveform": torch.zeros(1, 2, n), "sample_rate": 48000}
+        if fit:
+            want = (b - a) if cut else count / src_fps
+            images, audio, count, fps = fit_to(images, audio, src_fps, want, fit_to_model)
         what = "middle frame only (audio_only)" if audio_only else f"{count} frames"
         print(f"[LC Load Video] {os.path.basename(p)}: {what}, {info['width']} x {info['height']}, "
-              f"{info['fps']:g} fps, {'sound' if sound else 'no sound (silent track)'}")
-        return {"ui": {"images": [_thumb(images[0])]}, "result": (images, audio, float(info["fps"]), count)}
+              f"{fps:g} fps, {'sound' if sound else 'no sound (silent track)'}"
+              + (f", {a:.2f}-{b:.2f} s of {info['duration']:.2f} s" if cut else ""))
+        # the bar on the node needs the file when the path came in through a wire
+        return {"ui": {"lc_video": [{"path": p}]}, "result": (images, audio, fps, count, count / fps, src_fps)}
 
 
 def _view_info(path):
@@ -293,7 +374,23 @@ try:  # the video's size before a run, for LC Size Pad 📐 (aspect: image) wire
             info = probe(path)
         except Exception:
             return web.json_response({"error": "unreadable"}, status=400)
-        return web.json_response({"width": info["width"], "height": info["height"], "fps": info["fps"], "frames": info["frames"]})
+        return web.json_response({"width": info["width"], "height": info["height"], "fps": info["fps"], "frames": info["frames"],
+                                  "duration": info["duration"]})
+
+    @PromptServer.instance.routes.get("/lc_av/video_frame")
+    async def _video_frame(request):
+        """The trim bar's start / finish pictures: one small JPEG at t seconds."""
+        path = _resolve(request.rel_url.query.get("path", ""))
+        if not path or os.path.splitext(path)[1].lower() not in _VIDEO_EXT or not os.path.isfile(path):
+            return web.json_response({"error": "not found"}, status=404)
+        try:
+            at = float(request.rel_url.query.get("t", "0"))
+            jpg = await asyncio.get_running_loop().run_in_executor(None, lambda: frame_jpeg(path, probe(path), at))
+        except Exception:
+            jpg = b""
+        if not jpg:
+            return web.json_response({"error": "unreadable"}, status=400)
+        return web.Response(body=jpg, content_type="image/jpeg", headers={"Cache-Control": "max-age=600"})
 
     @PromptServer.instance.routes.get("/lc_av/videos")
     async def _videos(request):

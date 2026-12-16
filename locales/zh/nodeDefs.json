@@ -204,14 +204,26 @@
     }
   },
   "LCLoadVideo": {
-    "description": "原样加载视频文件:每一帧保持自己的尺寸,保留声音和帧率。不缩放、不跳帧、不裁剪。通过 ffmpeg 流式读取并带进度条,可以取消。",
+    "description": "加载视频文件：每一帧保持自己的尺寸，连同声音和帧率。拖动两个滑块只保留一段；开头和结尾的画面显示在下面，只读取这一段。fit_to_model 按 MiniMax H3、Wan 2.2 或 LTX 需要的帧率和长度输出。加载时可以取消。",
     "inputs": {
       "path": {
         "tooltip": "视频文件：完整路径，或 ComfyUI output 或 input 文件夹内的路径。把 LC H3 Make 的 video 接到这里。"
       },
       "audio_only": {
         "name": "audio_only",
-        "tooltip": "开启：完整音轨，只取中间一帧，用于从视频里提取人声。只占几 MB 内存，而不是每一帧（26 秒 1696 x 928 的视频约 24 GB）。"
+        "tooltip": "开启：只要你保留的那一段的声音，用于从视频里提取人声。省很多内存。images 输出一张静止画面。"
+      },
+      "start_time": {
+        "name": "start_time",
+        "tooltip": "从第几秒开始。拖动左边的滑块，或直接输入。"
+      },
+      "end_time": {
+        "name": "end_time",
+        "tooltip": "到第几秒结束。0 = 视频结尾。拖动右边的滑块，或直接输入。"
+      },
+      "fit_to_model": {
+        "name": "fit_to_model",
+        "tooltip": "这段视频给哪个模型用。按该模型的帧率输出，长度取它接受的最接近值，声音一起剪齐。把 frame_count 接到模型的 length。Original = 文件自己的帧率。"
       }
     },
     "outputs": {
@@ -222,10 +234,16 @@
         "tooltip": "声音（文件没有音频时，为与视频等长的静音）。"
       },
       "2": {
-        "tooltip": "文件的帧率。"
+        "tooltip": "画面的帧率：文件自己的，设置 fit_to_model 后为模型的。"
       },
       "3": {
-        "tooltip": "视频的总帧数（开启 audio_only 时也是）。"
+        "tooltip": "输出多少帧（开启 audio_only 时为这一段的帧数）。"
+      },
+      "4": {
+        "tooltip": "这一段有多少秒。"
+      },
+      "5": {
+        "tooltip": "文件自己的帧率，设置 fit_to_model 后也不变。"
       }
     }
   },
