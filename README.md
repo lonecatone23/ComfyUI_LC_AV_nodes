@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.15 · **58 nodes**
+* **Version:** 0.7.16 · **58 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -352,7 +352,7 @@ LC Showrunner Library/
 
 **LC Frame Interpolate 🎞️**
 - Smooth motion with RIFE 4.26: makes the in-between frames so a 24 fps clip plays at 48, 60, or any rate (not just 2x). Each new frame lands at its real moment in time.
-- **scene_cut** holds hard cuts instead of morphing across them (a morph across a cut is a smeared ghost frame). 0 = off.
+- **scene_cut** holds hard cuts instead of morphing across them (a morph across a cut is a smeared ghost frame). Cuts inside the same framing count too. 0 = off.
 - Wire the clip's **audio** and the output is exactly as long as the sound, so picture and audio end together.
 - **model**: rife426.pth (best on AI video in our tests, downloads once, 21 MB) or **crossfade** (no model, fast, soft on motion). Uses `models/rife/` or ComfyUI-Frame-Interpolation's checkpoints if you have them.
 - RIFE by hzwer (Practical-RIFE, MIT); the model code is HolyWu's vs-rife (MIT). See `vendor/rife/UPSTREAM.txt`.

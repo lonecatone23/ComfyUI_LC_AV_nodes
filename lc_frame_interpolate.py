@@ -30,6 +30,7 @@ DEFAULT = "rife426.pth"
 CROSSFADE = "crossfade (no model)"
 # hzwer's RIFE checkpoints (flownet.pkl), as renamed .pth files on this GitHub release (a file host, not code)
 URL = "https://github.com/Fannovel16/ComfyUI-Frame-Interpolation/releases/download/models/"
+SMALL_CUT = 0.02  # a same-framing cut changes the picture at least this much (grain and small moves stay under it)
 _cache = {}
 
 
@@ -94,6 +95,29 @@ def _thumb(frame):
     return F.interpolate(x, size=(64, 64), mode="area")
 
 
+def find_cuts(images, scene_cut):
+    """Steps i (frame i -> i+1) that are hard cuts. A big change (over scene_cut) is always one. A smaller change is
+    one when the motion jumps out from the steps around it: a cut inside the same framing, LC H3 De-stutter's rule."""
+    n = images.shape[0]
+    if scene_cut <= 0 or n < 2:
+        return set()
+    th = [_thumb(images[i]) for i in range(n)]
+    change = [float((th[i] - th[i + 1]).abs().mean()) for i in range(n - 1)]
+    cuts = {i for i, v in enumerate(change) if v > scene_cut}
+    try:
+        from .lc_h3_destutter import CUT, _around, _motion  # here: that file imports this one
+
+        for i, v in enumerate(change):
+            if n > 8 and SMALL_CUT < v <= scene_cut and v > 1.5 * _around(change, i):
+                a = max(0, i - 3)  # the motion of this step and the 3 on each side is all the rule needs
+                m = _motion(images[a:i + 5])
+                if m[i - a] > CUT * max(0.05, _around(m, i - a)):
+                    cuts.add(i)
+    except ImportError:  # no OpenCV: the big changes only
+        pass
+    return cuts
+
+
 def plan(n, src_fps, dst_fps, out_count):
     """For each output frame: (i, t) = between source frame i and i+1, t of the way (0 = exactly frame i)."""
     ratio = src_fps / dst_fps
@@ -155,12 +179,7 @@ class LCFrameInterpolate:
         out_count = max(1, int(round(dur * target_fps)))
         steps = plan(n, float(source_fps), float(target_fps), out_count)
 
-        cuts = set()
-        if scene_cut > 0 and n > 1:
-            th = [_thumb(images[i]) for i in range(n)]
-            for i in range(n - 1):
-                if float((th[i] - th[i + 1]).abs().mean()) > scene_cut:
-                    cuts.add(i)
+        cuts = find_cuts(images, scene_cut)
 
         out = torch.empty((out_count, h, w, 3), dtype=images.dtype)
         jobs = []
