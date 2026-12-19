@@ -123,6 +123,7 @@ def cut_range(info, start_time=0.0, end_time=0.0):
     """(start, end) in seconds, inside the file. end 0 = to the end. Handles that crossed are swapped."""
     total = float(info["duration"])
     a, b = max(0.0, float(start_time or 0.0)), max(0.0, float(end_time or 0.0))
+    a = min(a, total)  # A crossed start becomes the end, so clamp it before swapping.
     if b <= 0 or b > total:
         b = total
     if a > b:
