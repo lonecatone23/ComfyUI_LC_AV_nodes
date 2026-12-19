@@ -204,7 +204,7 @@
     }
   },
   "LCLoadVideo": {
-    "description": "動画ファイルを読み込みます：すべてのフレームを元のサイズで、音とフレームレートも一緒に。2 つのハンドルをドラッグして使う部分だけを残せます。開始と終了のフレームはバーの下に表示され、その部分だけを読み込みます。fit_to_model は MiniMax H3、Wan 2.2、LTX に合うフレームレートと長さで出力します。読み込み中もキャンセルできます。",
+    "description": "動画ファイルを読み込みます：すべてのフレームを元のサイズで、音とフレームレートも一緒に。2 つのハンドルをドラッグして使う部分だけを残せます。開始と終了のフレームはバーの下に表示され、その部分だけを読み込みます。fit_to_model は MiniMax H3、Wan 2.2、LTX に合うフレームレートと長さで出力します。selection を mark にすると動画全体を出力し、範囲は印を付けるだけになります（LC H3 Redo 用）。読み込み中もキャンセルできます。",
     "inputs": {
       "path": {
         "tooltip": "動画ファイル: フルパス、または ComfyUI の output または input フォルダー内のパス。LC H3 Make の video をここにつなぎます。"
@@ -224,6 +224,10 @@
       "fit_to_model": {
         "name": "fit_to_model",
         "tooltip": "このクリップを使うモデル。そのモデルのフレームレートで、受け取れるいちばん近い長さにして出力し、音も合わせて切ります。frame_count をモデルの length につなぎます。Original = ファイル本来のフレームレート。"
+      },
+      "selection": {
+        "name": "selection",
+        "tooltip": "cut：ハンドルの間の部分だけを出力します。mark：動画全体を出力し、ハンドルは範囲に印を付けるだけで、start_time / end_time として送ります（LC H3 Redo はこれをやり直す範囲に使います）。"
       }
     },
     "outputs": {
@@ -244,6 +248,12 @@
       },
       "5": {
         "tooltip": "ファイル本来のフレームレート。fit_to_model を設定しても変わりません。"
+      },
+      "6": {
+        "tooltip": "ハンドルの開始位置（ファイルの秒数）。"
+      },
+      "7": {
+        "tooltip": "ハンドルの終了位置（ファイルの秒数）。"
       }
     }
   },
@@ -1139,6 +1149,12 @@
       }
     },
     "outputs": {
+      "0": {
+        "tooltip": "加工した声。"
+      },
+      "1": {
+        "tooltip": "変更した内容。"
+      },
       "2": {
         "tooltip": "保存するときの名前：LC Save Audio の voice_name につなぎます。"
       }
@@ -1455,7 +1471,10 @@
         "tooltip": "ComfyUI/models/refmods の RefMod ファイル（バンドルまたは単体）。"
       },
       "use": {
-        "tooltip": "everything：全メンバー。pictures：画像と動画のみ。voice：音声メンバーのみ。"
+        "tooltip": "everything：全メンバー。pictures：画像と動画のみ。voice：音声メンバーのみ。face：顔画像だけ（Character Swap 用）。"
+      },
+      "vae": {
+        "tooltip": "H3 動画 VAE。RefMod の顔画像を picture 出力用に画像へ戻します（LC Vision Moviemaker、プレビュー）。一度デコードしたら再利用します。"
       }
     },
     "outputs": {
@@ -1464,6 +1483,9 @@
       },
       "1": {
         "tooltip": "読み込んだメンバーとそれぞれの種類。"
+      },
+      "2": {
+        "tooltip": "RefMod の顔画像。LC Vision Moviemaker が RefMod の人物を見られるようにします。初回は vae 入力が必要です。"
       }
     }
   },
@@ -1530,6 +1552,9 @@
       },
       "subfolder": {
         "tooltip": "models/refmods 内のフォルダ。"
+      },
+      "overwrite": {
+        "tooltip": "オン：同じ名前の RefMod を置き換えるので、それを読み込むワークフローは新しいものを使います。オフ：name_2、name_3 … として保存します。"
       }
     },
     "outputs": {
@@ -1575,7 +1600,7 @@
         "tooltip": "残したい声（LC Load Audio で読んだ保存済みの声）。同じ人が新しいセリフを話します。同じクリップを MiniMax H3 Reference to Video の ref_audio_0 にもつなぎます。言語、アクセント、演技は設定に従い、年齢と音程はクリップのまま（LC Voice Shaper で動かします）。"
       },
       "script": {
-        "tooltip": "声を作るための固定台本：感情が移り変わる 13 秒のテイクで、保存した声に幅が出ます。line と tone を置き換えます。今は英語のみ。Custom は line と tone を使います。"
+        "tooltip": "声を作るための固定台本：感情が移り変わる 13 秒のテイクで、保存した声に幅が出ます。line と tone を置き換えます。台本は言語設定に合わせて変わります。Custom は line と tone を使います。"
       }
     },
     "outputs": {
@@ -1672,6 +1697,9 @@
       },
       "5": {
         "tooltip": "テイクごと：話した秒数、フレーム、seed、直したもの、メモリから戻ったテイク。"
+      },
+      "6": {
+        "tooltip": "各テイクのレンダリングに使った H3 プロンプトそのもの（<d> のセリフ行を含む）。テイクごとに 1 ブロック。確認用、または自分の H3 プロンプトへのコピー用。"
       }
     }
   },
@@ -1925,6 +1953,151 @@
       },
       "2": {
         "tooltip": "録音に必要なセグメント数。"
+      }
+    }
+  },
+  "LCH3Redo": {
+    "description": "完成した動画の一部分を MiniMax H3 で作り直します：映像、音、その両方、または声の入れ替え。LC Load Video（selection は mark）の start_time / end_time を start / end に、positive + latent をサンプラー（denoise 1.0）につなぎ、そのあと LC H3 Redo Join へ。voice swap は何もレンダーせず、サンプラー側は飛ばされます。",
+    "inputs": {
+      "images": {
+        "tooltip": "動画全体（LC Load Video）。"
+      },
+      "clip": {
+        "tooltip": "MiniMax H3 テキストエンコーダー（voice swap では読み込みません）。"
+      },
+      "vae": {
+        "tooltip": "MiniMax H3 ビデオ VAE（voice swap では読み込みません）。"
+      },
+      "audio_vae": {
+        "tooltip": "MiniMax H3 オーディオ VAE（voice swap では読み込みません）。"
+      },
+      "prompt": {
+        "tooltip": "この範囲で起きることを、ショットのように書きます：人物の行、Place:、Camera:、動き、Sound:。時間は範囲の始まりから数えます（\"At 0.50 seconds\" = 始まりから 0.5 秒後）。"
+      },
+      "start": {
+        "tooltip": "作り直す範囲の始まり（動画の秒数）。話している途中や動いている途中から始めないでください。"
+      },
+      "end": {
+        "tooltip": "範囲の終わり。話している途中や動いている途中で終わらせないでください。大きな変更には約 4 秒、動き全体とその終わりが収まる長さが必要です。"
+      },
+      "hold_frames": {
+        "tooltip": "範囲の前後で固定する実際のフレーム数。新しいテイクが動画とそろいます。Join のクロスディゾルブにも使います。テストでは 12 でつなぎ目が出ませんでした。この中にある動画のカットはそのままきれいに残ります。"
+      },
+      "seed": {
+        "tooltip": "サンプラーに渡されます。変えると別テイクに。"
+      },
+      "redo": {
+        "tooltip": "範囲の中で作り直すもの。picture + sound：新しい動きと新しいセリフ。picture only：動画の音はそのまま。sound only：映像はそのまま、H3 がそれに合わせて音を作り直します（セリフの調子だけやり直すときは、プロンプトに同じ言葉を）。voice swap：何もレンダーせず、Join が範囲内の声を voice 入力の声に入れ替えます。"
+      },
+      "max_resolution": {
+        "tooltip": "テイクをレンダーする最大解像度（長辺）。Join が動画のサイズに戻します。"
+      },
+      "audio": {
+        "tooltip": "動画の音。"
+      },
+      "fps": {
+        "tooltip": "動画のフレームレート（LC Load Video の fps）。未接続 = 24。"
+      },
+      "voice": {
+        "tooltip": "任意：話している人のクリップ（10〜20 秒、1 人の声）。範囲内の新しいセリフがこの声になります。動画にほかのセリフが少ないとき、または 2 人以上が話すときにつなぎます。"
+      },
+      "keep_voice": {
+        "tooltip": "オン：新しいセリフが話し手の声のままになります。声は範囲の前後 14 秒のセリフから取ります。voice にクリップがあればそちらを使います。オフ：H3 が声を作ります。picture + sound と sound only で使います。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "サンプラー用。"
+      },
+      "1": {
+        "tooltip": "サンプラー用の latent。範囲だけが作り直され、ほかは固定されています。"
+      },
+      "2": {
+        "tooltip": "サンプラー用の seed。"
+      },
+      "3": {
+        "tooltip": "LC H3 Redo Join 用。"
+      },
+      "4": {
+        "tooltip": "作り直す範囲、固定したフレーム、使った声、動かした始まりや終わり。"
+      },
+      "5": {
+        "tooltip": "H3 に渡したプロンプト。"
+      }
+    }
+  },
+  "LCH3RedoJoin": {
+    "description": "LC H3 Redo のテイクを、前後の固定フレームでクロスディゾルブしながら動画に戻します。sound only は動画のフレームをそのまま残し、テイクの音をフェードインします。voice swap は範囲のセリフを voice 入力の声で LC Voice Changer に通します。take + take_audio は範囲だけのプレビュー用です。",
+    "inputs": {
+      "redo": {
+        "tooltip": "LC H3 Redo から。"
+      },
+      "images": {
+        "tooltip": "デコードしたテイク（サンプラーのあとの VAE Decode）、または自分で color match / 補間 / アップスケールしたあとのもの（その fps もつなぐ）。"
+      },
+      "audio": {
+        "tooltip": "テイクの音（同じ latent のオーディオデコード）。picture + sound と sound only で使います。"
+      },
+      "fps": {
+        "tooltip": "補間したあとのテイクのフレームレート。未接続 = 24。フレーム数と合わないとき（バイパスした補間）は、フレーム数が優先です。"
+      },
+      "voice": {
+        "tooltip": "voice swap 専用：範囲の声をだれの声にするか。1 人だけが話すクリップ（LC Voice Changer は最初の 10 秒を使います。長めで表情のあるクリップほどきれいに入れ替わります）。"
+      },
+      "passes": {
+        "tooltip": "voice swap 専用：LC Voice Changer を通す回数。3 を超えると声がにじみ始めます。"
+      },
+      "split_speech": {
+        "tooltip": "voice swap 専用。オン：先に LC Audio Split で声を分け、声だけを入れ替えます。音楽と効果音はそのまま戻ります。オフ：範囲の音全体をボイスチェンジャーに通します（静かな場面だけ）。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "範囲を作り直した動画全体。元のサイズとフレームレート。"
+      },
+      "1": {
+        "tooltip": "動画全体の音。"
+      },
+      "2": {
+        "tooltip": "テイクの部分だけ。動画のサイズとフレームレートで確認用。"
+      },
+      "3": {
+        "tooltip": "動画のフレームレート。保存ノード用。"
+      },
+      "4": {
+        "tooltip": "何をつないだか。"
+      },
+      "5": {
+        "tooltip": "テイクの部分だけの音。take と一緒に。"
+      }
+    }
+  },
+  "LCFoley": {
+    "description": "動画に合わせた効果音、またはプロンプトだけから効果音を作ります（MMAudio、44.1 kHz）。インストール不要：モデルは初回に models/mmaudio へダウンロードされます。空き VRAM が約 7.5 GB 未満なら、モデルを 1 つずつ読み込みます（約 3 GB）。結果は同じです。MMAudio の重みは CC BY-NC 4.0（非商用）です。",
+    "inputs": {
+      "prompt": {
+        "tooltip": "作りたい音：何が鳴るか、部屋、表面。例：soft footsteps on a wooden floor, cups clink."
+      },
+      "negative_prompt": {
+        "tooltip": "入れたくない音。"
+      },
+      "fps": {
+        "tooltip": "つないだフレームのフレームレート。音がフレームと合うようにします。"
+      },
+      "duration": {
+        "tooltip": "音の秒数。0 = フレームの長さ。フレームをつながないときに設定します。MMAudio は 8 秒のクリップで学習されています。"
+      },
+      "steps": {
+        "tooltip": "サンプリングのステップ数。25 は MMAudio の初期値です。"
+      },
+      "cfg": {
+        "tooltip": "音がプロンプトと映像にどれだけ忠実に従うか。"
+      },
+      "model": {
+        "tooltip": "models/mmaudio の MMAudio モデル。large 44k v2 は初回に補助モデルと一緒にダウンロードされます（合計約 5.6 GB）。"
+      },
+      "images": {
+        "tooltip": "動画のフレーム。空にするとプロンプトだけから音を作ります。"
       }
     }
   }

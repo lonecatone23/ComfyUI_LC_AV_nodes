@@ -94,6 +94,7 @@ _load("lc_h3_project_io")  # 📦 Export / 📥 Import on LC H3 Story (routes, n
 _load("lc_h3_make")
 _load("lc_frame_interpolate")
 _load("lc_h3_destutter")
+_load("lc_h3_redo")
 _load("lc_h3_line_cuts")
 _load("lc_sound_pipe")
 _load("lc_h3_lipsync_plan")

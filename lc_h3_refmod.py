@@ -26,7 +26,8 @@ import folder_paths
 
 FOLDER = "refmods"
 REFMOD_TYPE = "LC_H3_REFMOD"
-USE = ["everything", "pictures", "voice"]
+USE = ["everything", "pictures", "voice", "face"]
+FACE_ORDER = ("face", "headshot", "head_front", "three_quarter", "head_three_quarter")
 AUDIO_LATENT_FPS = 40  # H3 audio latent frames per second
 LABEL = {"image": "Picture", "video": "Video", "audio": "Audio"}
 
@@ -270,13 +271,19 @@ class LCH3RefModLoad:
                 "refmod": (_files() or ["(none in models/refmods)"], {
                     "tooltip": "A RefMod file from ComfyUI/models/refmods (bundle or single)."}),
                 "use": (USE, {"default": USE[0], "tooltip": "everything: every member. pictures: pictures and "
-                              "videos only. voice: audio members only."}),
+                              "videos only. voice: audio members only. face: the face picture only (Character Swap)."}),
+            },
+            "optional": {
+                "vae": ("VAE", {"tooltip": "H3 video VAE. Turns the RefMod's face picture back into an image for the "
+                                "picture output (LC Vision Moviemaker, previews). Decoded once, then reused."}),
             },
         }
 
-    RETURN_TYPES = (REFMOD_TYPE, "STRING")
-    RETURN_NAMES = ("refmod", "info")
-    OUTPUT_TOOLTIPS = ("Plug into LC H3 RefMod Apply.", "The members loaded and the kind of each.")
+    RETURN_TYPES = (REFMOD_TYPE, "STRING", "IMAGE")
+    RETURN_NAMES = ("refmod", "info", "picture")
+    OUTPUT_TOOLTIPS = ("Plug into LC H3 RefMod Apply.", "The members loaded and the kind of each.",
+                       "The RefMod's face picture as an image, so LC Vision Moviemaker can see who the RefMod is. "
+                       "Needs the vae input the first time.")
     FUNCTION = "load"
     CATEGORY = "LC AV/H3 Long Video"
     DESCRIPTION = ("Loads a RefMod (H3 references saved as latents) from models/refmods. Plug it into LC H3 RefMod "
@@ -287,15 +294,36 @@ class LCH3RefModLoad:
         # a RefMod saved under its old place (moved into the library) still loads by its file name
         return True if _find(refmod) else f"RefMod not found: {refmod} (models/refmods or input/LC Showrunner Library)"
 
-    def load(self, refmod, use=USE[0]):
+    def load(self, refmod, use=USE[0], vae=None):
         path = _find(refmod)
         if not path:
             raise FileNotFoundError(f"RefMod not found: {refmod} (put RefMods in ComfyUI/models/refmods)")
-        items = read_refmod(path, use)
+        items = read_refmod(path, "pictures" if use == "face" else use)
+        if use == "face":
+            pics = [it for it in items if it["kind"] == "image"]
+            pics.sort(key=lambda it: FACE_ORDER.index(angle_of(it["name"])) if angle_of(it["name"]) in FACE_ORDER else len(FACE_ORDER))
+            items = pics[:1]
         if not items:
             raise ValueError(f"{refmod} has no {use} members.")
         info = f"{refmod}: " + ", ".join(f"{it['name']} ({it['kind']})" for it in items)
-        return (items, info)
+        pic = _face_picture(refmod, vae)
+        if pic is None:
+            info += "\npicture: none (plug in the vae)"
+        return (items, info, pic)
+
+
+def _face_picture(name, vae=None):
+    """The RefMod's face (else its first picture) as [1,H,W,3]. None when it has no picture, or it isn't decoded yet
+    and no vae is plugged in: the next node then runs as if nothing were wired (a grey stand-in would get described)."""
+    pics = [m for m in members(name) if m["kind"] == "image"]
+    pics.sort(key=lambda m: FACE_ORDER.index(m["angle"]) if m["angle"] in FACE_ORDER else len(FACE_ORDER))
+    img = None
+    if pics:
+        try:
+            img = preview_image(name, pics[0]["i"], vae)
+        except Exception as e:
+            print(f"[LC H3] RefMod picture: {e}")
+    return img
 
 
 class LCH3RefModApply:

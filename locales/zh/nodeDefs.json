@@ -204,7 +204,7 @@
     }
   },
   "LCLoadVideo": {
-    "description": "加载视频文件：每一帧保持自己的尺寸，连同声音和帧率。拖动两个滑块只保留一段；开头和结尾的画面显示在下面，只读取这一段。fit_to_model 按 MiniMax H3、Wan 2.2 或 LTX 需要的帧率和长度输出。加载时可以取消。",
+    "description": "加载视频文件：每一帧保持自己的尺寸，连同声音和帧率。拖动两个滑块只保留一段；开头和结尾的画面显示在下面，只读取这一段。fit_to_model 按 MiniMax H3、Wan 2.2 或 LTX 需要的帧率和长度输出。selection 设为 mark 时输出整段视频，滑块只标出一段（给 LC H3 Redo 用）。加载时可以取消。",
     "inputs": {
       "path": {
         "tooltip": "视频文件：完整路径，或 ComfyUI output 或 input 文件夹内的路径。把 LC H3 Make 的 video 接到这里。"
@@ -224,6 +224,10 @@
       "fit_to_model": {
         "name": "fit_to_model",
         "tooltip": "这段视频给哪个模型用。按该模型的帧率输出，长度取它接受的最接近值，声音一起剪齐。把 frame_count 接到模型的 length。Original = 文件自己的帧率。"
+      },
+      "selection": {
+        "name": "selection",
+        "tooltip": "cut：只输出两个滑块之间的那一段。mark：输出整段视频，滑块只标出一段，作为 start_time / end_time 输出（LC H3 Redo 用它作为要重做的部分）。"
       }
     },
     "outputs": {
@@ -244,6 +248,12 @@
       },
       "5": {
         "tooltip": "文件自己的帧率，设置 fit_to_model 后也不变。"
+      },
+      "6": {
+        "tooltip": "滑块开始的位置（文件里的秒数）。"
+      },
+      "7": {
+        "tooltip": "滑块结束的位置（文件里的秒数）。"
       }
     }
   },
@@ -1139,6 +1149,12 @@
       }
     },
     "outputs": {
+      "0": {
+        "tooltip": "处理后的嗓音。"
+      },
+      "1": {
+        "tooltip": "改动了什么。"
+      },
       "2": {
         "tooltip": "保存时用的名称：接到 LC Save Audio 的 voice_name。"
       }
@@ -1455,7 +1471,10 @@
         "tooltip": "ComfyUI/models/refmods 里的 RefMod 文件（bundle 或单个文件）。"
       },
       "use": {
-        "tooltip": "everything：全部成员。pictures：只用图片和视频。voice：只用音频成员。"
+        "tooltip": "everything：全部成员。pictures：只用图片和视频。voice：只用音频成员。face：只用脸部图片（Character Swap 用）。"
+      },
+      "vae": {
+        "tooltip": "H3 视频 VAE。把 RefMod 的脸部图片还原成图像，供 picture 输出使用（LC Vision Moviemaker、预览）。解码一次后重复使用。"
       }
     },
     "outputs": {
@@ -1464,6 +1483,9 @@
       },
       "1": {
         "tooltip": "加载了哪些成员，以及每个的类型。"
+      },
+      "2": {
+        "tooltip": "RefMod 的脸部图片。让 LC Vision Moviemaker 看到 RefMod 是谁。第一次需要接 vae 输入。"
       }
     }
   },
@@ -1530,6 +1552,9 @@
       },
       "subfolder": {
         "tooltip": "models/refmods 中的文件夹。"
+      },
+      "overwrite": {
+        "tooltip": "开：同名的 RefMod 会被替换，加载它的工作流会用到新的。关：保存为 name_2、name_3 ……"
       }
     },
     "outputs": {
@@ -1575,7 +1600,7 @@
         "tooltip": "要保留的嗓音（LC Load Audio 加载的已保存嗓音）。同一个人说新的台词。把同一段音频接到 MiniMax H3 Reference to Video 的 ref_audio_0。语言、口音和表演跟随设置；年龄和音高跟着片段走（用 LC Voice Shaper 调整）。"
       },
       "script": {
-        "tooltip": "用来制作嗓音的预设剧本：13 秒、情绪层层变化的片段，让保存的嗓音有表现范围。会替换 line 和 tone。目前仅英文。Custom 使用 line 和 tone。"
+        "tooltip": "用来制作嗓音的预设剧本：13 秒、情绪层层变化的片段，让保存的嗓音有表现范围。会替换 line 和 tone。剧本会跟随语言设置。Custom 使用 line 和 tone。"
       }
     },
     "outputs": {
@@ -1672,6 +1697,9 @@
       },
       "5": {
         "tooltip": "每个片段：说话秒数、帧数、种子、修正了什么、哪些片段来自缓存。"
+      },
+      "6": {
+        "tooltip": "每个片段渲染时实际使用的 H3 提示词（包含 <d> 台词行），每个片段一段。用来检查，或复制到你自己的 H3 提示词中。"
       }
     }
   },
@@ -1925,6 +1953,151 @@
       },
       "2": {
         "tooltip": "这段录音需要几段。"
+      }
+    }
+  },
+  "LCH3Redo": {
+    "description": "用 MiniMax H3 重做成片中的一段：画面、声音、两者一起，或只换嗓音。把 LC Load Video（selection 选 mark）的 start_time / end_time 接到 start / end，positive + latent 接到采样器（denoise 1.0），然后接 LC H3 Redo Join。voice swap 不渲染任何东西，采样器部分会被跳过。",
+    "inputs": {
+      "images": {
+        "tooltip": "整部影片（LC Load Video）。"
+      },
+      "clip": {
+        "tooltip": "MiniMax H3 文本编码器（voice swap 时不加载）。"
+      },
+      "vae": {
+        "tooltip": "MiniMax H3 视频 VAE（voice swap 时不加载）。"
+      },
+      "audio_vae": {
+        "tooltip": "MiniMax H3 音频 VAE（voice swap 时不加载）。"
+      },
+      "prompt": {
+        "tooltip": "这一段里发生什么，像写镜头一样写：人物行、Place:、Camera:、动作、Sound:。时间从这一段的开头算起（\"At 0.50 seconds\" = 开头后半秒）。"
+      },
+      "start": {
+        "tooltip": "重做范围的开头，按影片的秒数。不要从说话或动作的中间开始。"
+      },
+      "end": {
+        "tooltip": "范围的结尾。不要在说话或动作的中间结束。大的改动需要约 4 秒，足够放下整个动作和它的收尾。"
+      },
+      "hold_frames": {
+        "tooltip": "范围两侧固定的原始帧数，让新的一条和影片对齐。Join 的交叉溶解也用这些帧。测试中 12 没有接缝。落在其中的影片剪切点会保持干净的剪切。"
+      },
+      "seed": {
+        "tooltip": "传给你的采样器。改它就换一条。"
+      },
+      "redo": {
+        "tooltip": "范围里重做什么。picture + sound：新的动作和新的台词。picture only：影片的声音原样保留。sound only：画面原样保留，H3 照着画面重做声音（只想重来台词的语气时，提示词里写同样的话）。voice swap：不渲染任何东西，Join 把范围里的嗓音换成 voice 输入的嗓音。"
+      },
+      "max_resolution": {
+        "tooltip": "新的一条渲染的最高分辨率（长边）。Join 会缩放回影片的尺寸。"
+      },
+      "audio": {
+        "tooltip": "影片的声音。"
+      },
+      "fps": {
+        "tooltip": "影片的帧率（LC Load Video 的 fps）。不接 = 24。"
+      },
+      "voice": {
+        "tooltip": "可选：说话人的片段（10 到 20 秒，一个人的声音）。范围里的新台词会用这个嗓音说。影片里其他台词很少，或有两个以上的人说话时，就接上它。"
+      },
+      "keep_voice": {
+        "tooltip": "开：新台词保持说话人的嗓音，取自范围前后各 14 秒里的台词。voice 接了片段时改用该片段。关：由 H3 自己编嗓音。用于 picture + sound 和 sound only。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "给你的采样器。"
+      },
+      "1": {
+        "tooltip": "给采样器的 latent。只重做范围，其余都固定。"
+      },
+      "2": {
+        "tooltip": "给采样器的 seed。"
+      },
+      "3": {
+        "tooltip": "给 LC H3 Redo Join。"
+      },
+      "4": {
+        "tooltip": "重做的范围、固定的帧、用了哪个嗓音，以及移动过的开头或结尾。"
+      },
+      "5": {
+        "tooltip": "传给 H3 的提示词。"
+      }
+    }
+  },
+  "LCH3RedoJoin": {
+    "description": "把 LC H3 Redo 的新一条放回影片，在两侧固定的帧上交叉溶解。sound only 保留影片的帧，把新一条的声音淡入。voice swap 用 voice 输入的嗓音，让范围里的台词经过 LC Voice Changer。take + take_audio 只是这一段，用来预览。",
+    "inputs": {
+      "redo": {
+        "tooltip": "来自 LC H3 Redo。"
+      },
+      "images": {
+        "tooltip": "解码后的新一条（采样器后的 VAE Decode），或经过你自己的 color match / 插帧 / 放大后的（也要接它的 fps）。"
+      },
+      "audio": {
+        "tooltip": "新一条的声音（同一个 latent 的音频解码）。用于 picture + sound 和 sound only。"
+      },
+      "fps": {
+        "tooltip": "插帧之后新一条的帧率。不接 = 24。如果和帧数对不上（插帧被 bypass），以帧数为准。"
+      },
+      "voice": {
+        "tooltip": "仅 voice swap：范围里要听起来像谁，只有一个人说话的片段（LC Voice Changer 用前 10 秒；更长、更有表情的片段换得更干净）。"
+      },
+      "passes": {
+        "tooltip": "仅 voice swap：经过 LC Voice Changer 的次数。超过 3 次声音会开始发糊。"
+      },
+      "split_speech": {
+        "tooltip": "仅 voice swap。开：先用 LC Audio Split 把人声分出来，只换人声，音乐和音效原样放回。关：范围里的全部声音都经过变声器（只适合安静的场景）。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "重做了这一段的整部影片，原尺寸和原帧率。"
+      },
+      "1": {
+        "tooltip": "整部影片的声音。"
+      },
+      "2": {
+        "tooltip": "只有新的一条，按影片的尺寸和帧率，用来查看。"
+      },
+      "3": {
+        "tooltip": "影片的帧率，给保存节点。"
+      },
+      "4": {
+        "tooltip": "接了什么。"
+      },
+      "5": {
+        "tooltip": "只有新一条的声音，和 take 一起用。"
+      }
+    }
+  },
+  "LCFoley": {
+    "description": "制作与视频同步的音效，或只用提示词生成音效（MMAudio，44.1 kHz）。无需安装：模型会在首次使用时下载到 models/mmaudio。空闲显存低于约 7.5 GB 时，会逐个加载模型（约 3 GB），结果相同。MMAudio 权重采用 CC BY-NC 4.0（非商用）。",
+    "inputs": {
+      "prompt": {
+        "tooltip": "要制作的声音：什么东西发声、房间、表面。例如：soft footsteps on a wooden floor, cups clink."
+      },
+      "negative_prompt": {
+        "tooltip": "不想要的声音。"
+      },
+      "fps": {
+        "tooltip": "所接画面的帧率，让声音与画面对齐。"
+      },
+      "duration": {
+        "tooltip": "声音的秒数。0 = 画面的长度。没有接画面时在这里设置。MMAudio 是用 8 秒片段训练的。"
+      },
+      "steps": {
+        "tooltip": "采样步数。25 是 MMAudio 的默认值。"
+      },
+      "cfg": {
+        "tooltip": "声音跟随提示词和画面的紧密程度。"
+      },
+      "model": {
+        "tooltip": "models/mmaudio 中的 MMAudio 模型。large 44k v2 模型会在首次使用时连同辅助模型一起下载（共约 5.6 GB）。"
+      },
+      "images": {
+        "tooltip": "视频画面。留空则只用提示词生成声音。"
       }
     }
   }

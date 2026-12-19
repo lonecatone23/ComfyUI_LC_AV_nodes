@@ -2,7 +2,8 @@
  * LC Load Video: a bar with a start and a finish handle, and the two frames they land on under it.
  *  - No run needed: the length comes from /lc_av/video_size, the pictures from /lc_av/video_frame.
  *  - Dragging writes start_time / end_time (seconds). The finish handle at the far right writes 0 (= the end of the video).
- *  - The bar lives in the browser only, so the node's saved values stay path, audio_only, start_time, end_time, fit_to_model.
+ *  - The bar lives in the browser only, so the node's saved values stay path, audio_only, start_time, end_time, fit_to_model,
+ *    selection. selection "mark" paints the range amber: the whole video goes out, the range only travels on.
  */
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
@@ -86,7 +87,8 @@ function draw(node) {
   }
   const xa = (a / total) * w;
   const xb = (b / total) * w;
-  ctx.fillStyle = "#2b86b3";
+  const mark = W(node, "selection")?.value === "mark";
+  ctx.fillStyle = mark ? "#b3862b" : "#2b86b3";
   ctx.fillRect(xa, 0, xb - xa, BAR);
   // a tick per second, or per 5 / 10 / 30 / 60 s on a longer video
   const step = [1, 5, 10, 30, 60, 300, 600].find((s) => (s / total) * w >= 8) || 1800;
@@ -98,8 +100,11 @@ function draw(node) {
   t.pics.a.label.textContent = `Start ${fmt(a)}`;
   t.pics.b.label.textContent = `Finish ${fmt(b)}`;
   const m = MODELS[W(node, "fit_to_model")?.value];
-  const n = m && m[1] * Math.max(0, Math.round(((b - a) * m[0] - m[2]) / m[1])) + m[2];
-  t.sum.textContent = `${(b - a).toFixed(2)} s of ${total.toFixed(2)} s` + (m ? ` → ${n} frames at ${m[0]} fps` : "");
+  const span = mark ? total : b - a; // mark: the whole video goes out
+  const n = m && m[1] * Math.max(0, Math.round((span * m[0] - m[2]) / m[1])) + m[2];
+  t.sum.textContent = mark
+    ? `Marked ${(b - a).toFixed(2)} s · whole ${total.toFixed(2)} s goes out` + (m ? ` (${n} frames at ${m[0]} fps)` : "")
+    : `${(b - a).toFixed(2)} s of ${total.toFixed(2)} s` + (m ? ` → ${n} frames at ${m[0]} fps` : "");
   picture(node, "a", a);
   picture(node, "b", last);
 }
@@ -194,7 +199,7 @@ app.registerExtension({
     proto.onNodeCreated = function () {
       const r = created?.apply(this, arguments);
       build(this);
-      for (const name of ["path", "start_time", "end_time", "fit_to_model"]) {
+      for (const name of ["path", "start_time", "end_time", "fit_to_model", "selection"]) {
         const w = W(this, name);
         if (!w) continue;
         const prev = w.callback;

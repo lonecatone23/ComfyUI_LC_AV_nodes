@@ -12,7 +12,10 @@ that machine's folders.
   POST /lc_h3/story/import  multipart: file, name?, overwrite?  -> {project, pictures, renamed, missing}
                                                                  409 {exists, suggest} when the name is taken
 
-Zip layout: lc_export.json (manifest), project/<files>, input/<rel path>, output/<rel path>.
+🎴 RefMods on the cast cards travel too (small files). Shot LoRAs don't: they are named in the manifest, and Import
+says which ones this computer doesn't have.
+
+Zip layout: lc_export.json (manifest), project/<files>, input/<rel path>, output/<rel path>, refmods/<rel path>.
 """
 
 from __future__ import annotations
@@ -123,6 +126,38 @@ def _refs(data, dirs: dict, found: dict) -> None:
                 break
 
 
+def _models(data, refmods: set, loras: set) -> None:
+    """The RefMods ("refmod" on a cast card) and LoRAs ("loras": [{"lora"}] on a shot) a project's JSON names."""
+    if isinstance(data, dict):
+        rm = data.get("refmod")
+        if isinstance(rm, str) and rm.strip():
+            refmods.add(rm.strip())
+        for x in data.get("loras") if isinstance(data.get("loras"), list) else []:
+            if isinstance(x, dict) and str(x.get("lora") or "").strip():
+                loras.add(str(x["lora"]).strip())
+        for v in data.values():
+            _models(v, refmods, loras)
+    elif isinstance(data, list):
+        for v in data:
+            _models(v, refmods, loras)
+
+
+def _refmod_dir() -> str:
+    from .lc_h3_refmod import FOLDER
+
+    return os.path.realpath(folder_paths.get_folder_paths(FOLDER)[0])
+
+
+def _has_lora(name: str) -> bool:
+    for n in (name, name.replace("\\", "/"), name.replace("/", "\\")):
+        try:
+            if folder_paths.get_full_path("loras", n):
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def export_zip(project: str, renders: bool = False) -> tuple[str, str]:
     """(zip path, download name)."""
     folder = _folder(project, any_file=True)
@@ -132,12 +167,19 @@ def export_zip(project: str, renders: bool = False) -> tuple[str, str]:
     rfolder = os.path.realpath(folder)
     dirs = _dirs()
     found: dict = {}
+    refmods, loras = set(), set()
     for jf in _json_files(folder, renders):
         try:
             with open(jf, encoding="utf-8") as f:
-                _refs(json.load(f), dirs, found)
+                data = json.load(f)
         except Exception:
             continue
+        _refs(data, dirs, found)
+        if os.path.basename(jf) == "story.json" and os.path.dirname(os.path.realpath(jf)) == rfolder:  # the cast in use now
+            _models(data, refmods, loras)
+    from .lc_h3_refmod import refmod_path
+
+    rm_files = {n.replace("\\", "/"): refmod_path(n) for n in refmods}
     # a file inside the project folder travels with the folder itself
     extra = {k: v for k, v in found.items() if not _inside(v, rfolder)}
     os.makedirs(_EXPORTS, exist_ok=True)
@@ -159,12 +201,19 @@ def export_zip(project: str, renders: bool = False) -> tuple[str, str]:
                 files += 1
         for (base, rel), p in sorted(extra.items()):
             z.write(p, f"{base}/{rel}", compress_type=zipfile.ZIP_STORED if p.lower().endswith(STORED) else None)
+        for n, p in sorted(rm_files.items()):
+            if p and _safe_member("refmods/" + n):
+                z.write(p, "refmods/" + n, compress_type=zipfile.ZIP_STORED)
         z.writestr("lc_export.json", json.dumps({
             "format": FORMAT, "version": 1, "project": name, "renders": bool(renders),
             "made": datetime.datetime.now().isoformat(timespec="seconds"),
             "input_dir": dirs["input"], "output_dir": dirs["output"],
-            "project_files": files, "pictures": sorted(f"{b}/{r}" for b, r in extra)}, indent=1, ensure_ascii=False))
-    print(f"[LC AV] exported {name}: {files} project files + {len(extra)} pictures -> {out}")
+            "project_files": files, "pictures": sorted(f"{b}/{r}" for b, r in extra),
+            "refmods": sorted(rm_files), "loras": sorted(loras)}, indent=1, ensure_ascii=False))
+    lost = [n for n, p in rm_files.items() if not p]
+    print(f"[LC AV] exported {name}: {files} project files + {len(extra)} pictures + {len(rm_files) - len(lost)} RefMods -> {out}"
+          + (f". ⚠️ RefMods not found here, so not in the zip: {', '.join(lost)}" if lost else "")
+          + (f". LoRAs to copy yourself: {', '.join(sorted(loras))}" if loras else ""))
     return out, f"{name}.zip"
 
 
@@ -180,7 +229,7 @@ def _safe_member(m: str) -> str | None:
     m = m.replace("\\", "/")
     if m.startswith("/") or ":" in m or any(p in ("..", "") for p in m.rstrip("/").split("/")):
         return None
-    return m if m == "lc_export.json" or m.split("/", 1)[0] in ("project", "input", "output") else None
+    return m if m == "lc_export.json" or m.split("/", 1)[0] in ("project", "input", "output", "refmods") else None
 
 
 def _fix_paths(data, rename: dict, old_dirs: dict, dirs: dict):
@@ -205,6 +254,42 @@ def _fix_paths(data, rename: dict, old_dirs: dict, dirs: dict):
                 return os.path.join(dirs[base], *rel.split("/"))
         if not os.path.isabs(data) and f"input/{s}" in rename:  # a card's input-relative file
             return rename[f"input/{s}"].split("/", 1)[1]
+    return data
+
+
+def _put_refmod(z, info, rel: str) -> str:
+    """A RefMod out of the zip into models/refmods. Returns the name it has here: the same file already on this computer
+    is used where it is, and a different one by that name stays (this one gets "_imported")."""
+    from .lc_h3_refmod import refmod_path
+
+    base = _refmod_dir()
+    dst = os.path.join(base, *rel.split("/"))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    tmp = dst + ".lcimport"
+    try:
+        with z.open(info) as src, open(tmp, "wb") as out:
+            shutil.copyfileobj(src, out, 1 << 20)
+        have = refmod_path(rel)
+        if have and filecmp.cmp(tmp, have, shallow=False):
+            return rel
+        stem, ext = os.path.splitext(dst)
+        new, k = dst, 2
+        while have and os.path.exists(new) and not filecmp.cmp(tmp, new, shallow=False):
+            new, k = (f"{stem}_imported{ext}" if new == dst else f"{stem}_imported{k}{ext}"), k + (new != dst)
+        if have and new == dst:  # the name is taken by a copy in another folder: don't hide that one
+            new = f"{stem}_imported{ext}"
+        os.replace(tmp, new)
+        return _rel(new, base)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def _fix_refmods(data, rename: dict):
+    if isinstance(data, dict):
+        return {k: (rename.get(v.replace("\\", "/"), v) if k == "refmod" and isinstance(v, str) else _fix_refmods(v, rename)) for k, v in data.items()}
+    if isinstance(data, list):
+        return [_fix_refmods(v, rename) for v in data]
     return data
 
 
@@ -240,6 +325,8 @@ def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
                 ok = _inside(os.path.join(folder, *rel.split("/")), real_folder)
             elif top in ("input", "output"):
                 ok = _inside(os.path.join(dirs[top], *rel.split("/")), dirs[top])
+            elif top == "refmods":  # model files only, into models/refmods only
+                ok = rel.lower().endswith(".safetensors") and _inside(os.path.join(_refmod_dir(), *rel.split("/")), _refmod_dir())
             else:
                 ok = True  # lc_export.json: read only, never written
             if not ok:
@@ -252,6 +339,7 @@ def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
             shutil.move(folder, keep)  # never deleted: an overwrite parks the old folder in output/LC_H3/_replaced/
         os.makedirs(folder, exist_ok=True)
         rename, pictures, same = {}, 0, 0
+        rm_rename: dict = {}
         for m, info in members:
             top, rel = m.split("/", 1) if "/" in m else (m, "")
             if top == "project":
@@ -259,6 +347,10 @@ def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 with z.open(info) as src, open(dst, "wb") as out:
                     shutil.copyfileobj(src, out, 1 << 20)
+            elif top == "refmods":
+                got = _put_refmod(z, info, rel)
+                if got != rel:
+                    rm_rename[rel] = got
             elif top in ("input", "output"):
                 dst = os.path.join(dirs[top], *rel.split("/"))
                 if not _inside(dst, dirs[top]):
@@ -294,7 +386,7 @@ def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
                 data = json.load(f)
         except Exception:
             continue
-        data = _fix_paths(data, rename, old_dirs, dirs)
+        data = _fix_refmods(_fix_paths(data, rename, old_dirs, dirs), rm_rename)
         rel = _rel(jf, os.path.realpath(folder))
         if isinstance(data, dict) and rel in ("project.json", "story.json", "plan.json", "assets/assets.json") \
                 and "project" in data:
@@ -308,9 +400,20 @@ def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
         r = rename.get(p, p).split("/", 1)[1]
         if not os.path.isfile(os.path.join(dirs[base], *r.split("/"))):
             missing.append(p)
-    print(f"[LC AV] imported {target}: {pictures} new pictures, {same} already here, {len(rename)} renamed")
+    from .lc_h3_refmod import refmod_path
+
+    # what this computer still lacks: the RefMods and LoRAs the story names
+    refmods, loras = set(), set()
+    try:
+        with open(os.path.join(folder, "story.json"), encoding="utf-8") as f:
+            _models(json.load(f), refmods, loras)
+    except Exception:
+        pass
+    lacking = [f"RefMod {n}" for n in sorted(refmods) if not refmod_path(n)] + [f"LoRA {n}" for n in sorted(loras) if not _has_lora(n)]
+    print(f"[LC AV] imported {target}: {pictures} new pictures, {same} already here, {len(rename)} renamed"
+          + (f". ⚠️ Not on this computer: {', '.join(lacking)}" if lacking else ""))
     return {"project": target, "pictures": pictures, "already_here": same,
-            "renamed": [f"{a} -> {b}" for a, b in rename.items()], "missing": missing,
+            "renamed": [f"{a} -> {b}" for a, b in rename.items()], "missing": missing, "models_missing": lacking,
             "from": man.get("project"), "renders": man.get("renders", False)}
 
 

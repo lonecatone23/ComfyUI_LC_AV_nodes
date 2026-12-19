@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.16 · **58 nodes**
+* **Version:** 0.7.17 · **60 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -109,8 +109,9 @@ A video in, its frames, sound and frame rate out. Keep the whole clip or just a 
 | Wan 2.2 5B | 24 | 4n + 1 |
 | LTX | 24 | 8n + 1 |
 
+- **selection:** **cut** sends only the part between the handles. **mark** sends the whole video, turns the bar amber, and the handles only mark a part: **start_time** / **end_time** go out as outputs. **LC H3 Redo** uses them as the part to redo.
 - **audio_only:** **sound only** loads just the sound of the part you kept, for pulling a voice out of a video. images sends one still frame, and fit_to_model is skipped.
-- **Outputs:** images, audio, **fps** (what comes out), **frame_count**, **seconds**, and **source_fps** (the file's own rate, for going back to it at the end).
+- **Outputs:** images, audio, **fps** (what comes out), **frame_count**, **seconds**, **source_fps** (the file's own rate, for going back to it at the end), and **start_time** / **end_time** (where the handles sit, in seconds).
 - 📂 **choose video to upload**: opens your computer's file browser, like ComfyUI's own load nodes. The video is copied into the input folder and loaded from there. Dropping a video file on the node does the same. A pasted path inside ComfyUI's input or output folder loads in place (no copy).
 - **Formats:** mp4, mov, m4v, mkv, webm, gif, avi, wmv, flv, mpg and ts, with H.264, H.265, AV1, VP9 or ProRes inside. The pictures come from ffmpeg, so they show even for files your browser can't play.
 - Workflows saved before 0.7.15 open with the whole clip, like before.
@@ -325,7 +326,8 @@ LC Showrunner Library/
 - A RefMod is an H3 reference saved as latents: pictures and voices encoded once, kept in `models/refmods`, added to any H3 conditioning in no time. Reads the bundles and single files made with **ComfyUI-MiniMaxH3Mod**.
 - ✋ **Works on FL2VA.** Wire Apply after **MiniMax H3 Image To Video**'s positive: the start frame sets the scene, the RefMod keeps the person.
     - 💡 Save the angles as **separate pictures** (face, three-quarter, side, back, full body) on a plain grey background. In my tests it raised the face match from 0.36 - 0.59 to 0.44 - 0.72, and on a turnaround (starts with her back to the camera) from under 0.10 to 0.24 - 0.73.
-- **use** (Loader): **everything**, **pictures** only, or **voice** only. The Loader lists `models/refmods` and the LC Showrunner Library; a saved RefMod that's gone shows **⚠️ not found** on the picker.
+- **picture** (Loader): the RefMod's face as a plain image. Wire it into **LC Vision Moviemaker**'s reference_image_1 and the Character Replace prompt describes the right person with no Load Image. Plug in the H3 video **vae** the first time; after that it's cached.
+- **use** (Loader): **everything**, **pictures** only, **voice** only, or **face** (the face picture only). The Loader lists `models/refmods` and the LC Showrunner Library; a saved RefMod that's gone shows **⚠️ not found** on the picker.
 - **strength**: 1.0 = the full reference. Lower blurs it toward a loose hint.
 - **voice** (Apply): any clip of the voice plus the H3 **audio VAE**. It becomes one more `<Audio n>`: add "She speaks in the voice from <Audio 1>." to the prompt. **voice_seconds** cuts the clip (20 s).
 - **info** lists the labels this node added (`<Picture 1>` to `<Picture 5>`, `<Audio 1>`). Name them in the prompt. Chain Apply nodes to stack RefMods: the numbers carry on.
@@ -365,6 +367,22 @@ LC Showrunner Library/
 - Put it before **LC Frame Interpolate**. RIFE to 48 fps alone only splits each jump in two.
 - **info** says what it found, shot by shot.
 - About 2 seconds for a 5 second shot on a 5090. Same RIFE models as LC Frame Interpolate.
+
+**LC H3 Redo ✂️ + LC H3 Redo Join ✂️**
+- Remakes one part of a finished movie. Every other frame stays as it was.
+- Drag the handles on **LC Load Video** over the part (**selection mark**) and wire **start_time** / **end_time** into **start** / **end**.
+- Wire **positive** + **latent** into your sampler at denoise 1.0, decode, then **LC H3 Redo Join**. It cross-dissolves the take in and **info** rates both seams.
+- **redo**:
+    - **picture + sound**: new action and a new line. Put the quoted line in the prompt or the lips stop moving.
+    - **picture only**: new action, the movie's sound stays.
+    - **sound only**: the picture stays, H3 redoes the sound to it.
+    - **voice swap**: nothing renders. The voice on Join's **voice** input takes over the line, same words and timing.
+- **keep_voice** (on by default): a new line keeps the speaker's voice, taken from their own lines up to 14 seconds before and after the part.
+    - One voice per redo. With two people talking, plug a clip of the right one into **voice**.
+- ✋ Do not start or end in the middle of speech or motion.
+    - Speech is checked for you: with the sound remade, a start or end inside a word moves to the nearest pause. **info** says when it does.
+- 💡 A big change needs about 4 seconds, with room for the whole action.
+- ⚠️ **Disclaimer:** you are responsible for what you make with it. I am not responsible for how you use it.
 
 **Swap a person, copy the moves 🎭🕺**
 - `H3 Character Swap V2.0`: swaps one person in a real clip for the person in your picture.

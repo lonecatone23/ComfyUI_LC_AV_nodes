@@ -2,6 +2,7 @@
  * LC H3 Voice Design: picking a set script shows its line and tone in the two boxes, so you see what H3 is asked for.
  * Editing either box switches the script to Custom. Your own line and tone are kept aside (node.properties) while a
  * script is picked, and come back when you pick Custom. On load a named script re-applies its current text.
+ * The script's text follows the language and sex settings.
  */
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
@@ -33,15 +34,26 @@ function setting(node, fn) {
   node.setDirtyCanvas?.(true, true);
 }
 
+// the picked script's text in the node's language, worded for its sex
+function current(node) {
+  const langs = SCRIPTS?.[w(node, "script")?.value];
+  return langs?.[w(node, "language")?.value]?.[w(node, "sex")?.value];
+}
+
+// a set script's text, in any language
+function isScriptText(line, tone) {
+  return Object.values(SCRIPTS || {}).some((langs) =>
+    Object.values(langs).some((sexes) => Object.values(sexes).some((x) => x.line === line && x.tone === tone)));
+}
+
 // script picked: keep the user's own text once, then show the script's
-function applyScript(node) {
-  const s = SCRIPTS?.[w(node, "script")?.value];
+function applyScript(node, ownText = true) {
+  const s = current(node);
   if (!s) return;
   const line = w(node, "line")?.value ?? "";
   const tone = w(node, "tone")?.value ?? "";
-  const isScript = Object.values(SCRIPTS).some((x) => x.line === line && x.tone === tone);
   node.properties = node.properties || {};
-  if (!isScript) node.properties.lc_custom_text = { line, tone };
+  if (ownText && !isScriptText(line, tone)) node.properties.lc_custom_text = { line, tone };
   setting(node, () => {
     setValue(node, "line", s.line);
     setValue(node, "tone", s.tone);
@@ -53,8 +65,7 @@ function restoreCustom(node) {
   const saved = node.properties?.lc_custom_text;
   const line = w(node, "line")?.value ?? "";
   const tone = w(node, "tone")?.value ?? "";
-  const showingScript = Object.values(SCRIPTS || {}).some((x) => x.line === line && x.tone === tone);
-  if (!saved || !showingScript) return;
+  if (!saved || !isScriptText(line, tone)) return;
   setting(node, () => {
     setValue(node, "line", saved.line);
     setValue(node, "tone", saved.tone);
@@ -85,11 +96,13 @@ function hook(node) {
   };
   wrap("script", () =>
     loading.then(() => (w(node, "script")?.value === "Custom" ? restoreCustom(node) : applyScript(node))));
+  // a named script changes language with the node; Custom text is yours and stays
+  for (const name of ["language", "sex"]) wrap(name, () => loading.then(() => applyScript(node, false)));
   for (const name of ["line", "tone"]) {
     const box = w(node, name);
     const edited = () => {
       if (node._lcH3VDSetting) return;
-      const s = SCRIPTS?.[w(node, "script")?.value];
+      const s = current(node);
       if (s && box.value !== s[name]) toCustom(node);
     };
     wrap(name, edited);

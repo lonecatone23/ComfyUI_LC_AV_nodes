@@ -555,32 +555,64 @@ FACE_SAME, FACE_CLOSE = 0.55, 0.40  # best of 5 references: the same person scor
 FACE_OTHER = 0.25  # under this it is somebody else in the scene (a barista scores 0.0 to 0.22), not her drifting
 MIN_FACE_FRAMES = 5  # of the ~21 sampled frames
 _FACE_MODELS = {}
+_FACE_FILES = {  # models/facerestore, downloaded on first use (OpenCV Zoo, MIT / Apache 2.0)
+    "find": ("face_detection_yunet_2023mar.onnx", "face_detection_yunet", "YuNet face finder", "230 KB"),
+    "match": ("face_recognition_sface_2021dec.onnx", "face_recognition_sface", "SFace face matcher", "37 MB"),
+}
+_FACE_RETRY = 300  # seconds before a failed download is tried again (one run asks for the models many times)
+
+
+def _face_model(which: str):
+    """One face model, loaded once: "find" (YuNet) or "match" (SFace). None when it can't be had; the reason is in
+    face_off(). A miss isn't kept: the file can be put in place, or the connection come back, without a restart."""
+    if _FACE_MODELS.get(which) is not None:
+        return _FACE_MODELS[which]
+    if time.time() - _FACE_MODELS.get(which + "_tried", -1e9) < _FACE_RETRY and not os.path.exists(_FACE_MODELS.get(which + "_path", "")):
+        return None
+    name, zoo, label, size = _FACE_FILES[which]
+    path = os.path.join(folder_paths.models_dir, "facerestore", name)
+    _FACE_MODELS[which + "_path"] = path
+    try:
+        import cv2
+
+        if not os.path.exists(path):
+            from .lc_first_download import download
+
+            download(f"https://github.com/opencv/opencv_zoo/raw/main/models/{zoo}/{name}", path, label, size)
+        _FACE_MODELS[which] = (cv2.FaceDetectorYN.create(path, "", (320, 320), 0.7) if which == "find"
+                               else cv2.FaceRecognizerSF.create(path, ""))
+        _FACE_MODELS.pop(which + "_off", None)
+        return _FACE_MODELS[which]
+    except comfy.model_management.InterruptProcessingException:
+        raise  # Stop was pressed during the download
+    except Exception as e:
+        _FACE_MODELS[which + "_tried"] = time.time()
+        _FACE_MODELS[which + "_off"] = f"{name} {'could not be downloaded' if not os.path.exists(path) else 'could not be opened'} ({e})"
+        from .lc_tiny_vae import _notice
+
+        _notice(f"⚠️ H3 face memory is OFF: {_FACE_MODELS[which + '_off']}. Put it in {os.path.dirname(path)}. "
+                "Until then people can change from shot to shot.")
+        return None
+
+
+def face_off() -> str:
+    """Why face memory is off, or "" when it works (or hasn't been needed yet)."""
+    return _FACE_MODELS.get("find_off") or _FACE_MODELS.get("match_off") or ""
 
 
 def _face_models():
-    """OpenCV YuNet (face finder) + SFace (face match), from models/facerestore. None when missing."""
-    if "pair" not in _FACE_MODELS:
-        pair = None
-        try:
-            import cv2
-            base = os.path.join(folder_paths.models_dir, "facerestore")
-            det_p = os.path.join(base, "face_detection_yunet_2023mar.onnx")
-            rec_p = os.path.join(base, "face_recognition_sface_2021dec.onnx")
-            if os.path.exists(det_p) and os.path.exists(rec_p):
-                pair = (cv2.FaceDetectorYN.create(det_p, "", (320, 320), 0.7), cv2.FaceRecognizerSF.create(rec_p, ""))
-        except Exception as e:
-            print(f"[LC H3] face check off: {e}")
-        _FACE_MODELS["pair"] = pair
-    return _FACE_MODELS["pair"]
+    """(YuNet face finder, SFace face match), or None when either can't be had."""
+    det = _face_model("find")
+    rec = _face_model("match") if det is not None else None
+    return (det, rec) if rec is not None else None
 
 
 def _frontal_faces(rgb: np.ndarray):
     """[(face row, frontal score)] for every clear front-facing face (0.5% of the frame or more). A face turned
     away, or hair / a reflection read as one, gives a meaningless match, so those are left out."""
-    pair = _face_models()
-    if pair is None:
+    det = _face_model("find")  # finding a face doesn't need the face matcher
+    if det is None:
         return []
-    det = pair[0]
     bgr = np.ascontiguousarray(rgb[..., ::-1])
     h, w = bgr.shape[:2]
     det.setInputSize((w, h))
@@ -1188,6 +1220,15 @@ def _says_line(line_text: str, quotes: list) -> bool:
                            for q in (_norm_words(x) for x in quotes) if q)
 
 
+def _recorded_lines(refs: dict | None, shot: dict, shot_refs: dict | None) -> list:
+    """The recorded lines (🎙) to lock into this shot. The shot's own one comes straight from the story: which pictures
+    the shot gets (refs_on, who is in frame, nobody in frame) never decides it, the sound is its own path. Without one,
+    the lines its references carry."""
+    own = [a for a in (refs or {}).get("audios") or [] if a.get("role") == "line" and shot.get("shot_id")
+           and a.get("id") == f"{shot['shot_id']}_line" and _says_line(a.get("text", ""), _SPOKEN.findall(shot.get("action", "")))]
+    return own or list((shot_refs or {}).get("lock") or [])
+
+
 def _line_time(action: str, line_text: str) -> float:
     """When the shot says this line: the "At N seconds" before its quote (0 when the shot gives no time)."""
     want = _norm_words(line_text)
@@ -1783,6 +1824,7 @@ class LCH3Segment:
                                               "note": f"segment {k}", "file": "", "n": len(shot_refs["pictures"]) + 1, "image": img})
                 shot_refs["text"] = _ref_sentences(shot_refs)
                 layout_from = {"index": k, "mtime": mtime}
+        lock_lines = _recorded_lines(refs, shot, shot_refs)  # locked on every shot that says them, keep-rolling ones too
         if shot_refs and any(p["role"] in ("face", "full body") for p in shot_refs["pictures"]):
             mem_clip, mem = None, None  # your cast pictures take over from segment 1's memory
         latent, frame_count = _empty_av_latent(width, height, seg_frames)
@@ -1855,7 +1897,7 @@ class LCH3Segment:
                             "the place carries straight on from the opening frames; the pose and the framing follow the text", prompt)
             prompt = prompt.replace("The place, the pose and the framing come from the text",
                                     "The place carries straight on from the opening frames; the pose and the framing come from the text")
-        for a in (shot_refs or {}).get("lock", []):  # a locked line is already in the sound: quoted, not voiced again
+        for a in lock_lines:  # a locked line is already in the sound: quoted, not voiced again
             prompt = re.sub(r"<d>\[English\]\s*(.*?)\s*</d>",
                             lambda m: f'"{m.group(1)}"' if _says_line(a.get("text", ""), [m.group(1)]) else m.group(0), prompt)
         if shot.get("lip_line"):  # LC H3 Lip Sync Plan: the whole recording is in the sound, every line quoted, none voiced again
@@ -1908,10 +1950,14 @@ class LCH3Segment:
             a_lat, a_t = _encode_ref_audio(audio_vae, a["audio"])
             refs_out.append({"kind": "audio", "ref_audio_t": a_t, "audio_latent": a_lat, "lc_time_gap": memory_gap * TIME_PER_SECOND})
         locked = []
-        for a in (shot_refs or {}).get("lock", []):  # a recorded line the shot says: lock it in at its second
+        line_notes = []
+        for a in lock_lines:  # a recorded line the shot says: lock it in at its second
             at = _line_time(action, a.get("text", ""))
             latent = _lock_line(latent, audio_vae, a["audio"], at)
             locked.append(f"{a['name']} at {at:g} s")
+            over = at + a["audio"]["waveform"].shape[-1] / float(a["audio"]["sample_rate"]) - frame_count / FPS
+            if over > 0.1:
+                line_notes.append(f"{a['name']}'s recorded line runs {over:.1f} s past the end of this shot and is cut: give the shot more seconds")
         lip = shot.get("lip_line")
         if lip:  # LC H3 Lip Sync Plan: this segment's stretch of the recording, locked from its second to the end
             lp = _abs_input(str(lip.get("file", "")))
@@ -2020,6 +2066,8 @@ class LCH3Segment:
                 + (" | refs: " + ", ".join([f"<Picture {p['n']}> {p['name'] or p['role']}" for p in shot_refs["pictures"]]
                                           + [f"<Audio {x['n']}> {x['name']} ({x['role']})" for x in shot_refs.get("audios", [])]) if shot_refs else "")
                 + (" | line locked: " + ", ".join(locked) if locked else "")
+                + "".join(f" | ⚠️ {t}" for t in line_notes)
+                + (f" | ⚠️ face memory OFF: {face_off()}" if face_off() else "")
                 + (f" | repair: {repair[1]}" if repair else "") + (f" | {carry}" if carry else ""))
         n_pics = len((shot_refs or {}).get("pictures", []))
         if n_pics > SHOT_PICTURES_OK:
@@ -2485,11 +2533,13 @@ class LCH3Assemble:
                         m = max(0, min(JOIN_SMOOTH_AFTER, n - ovl - blend_frames))
                         win = _smooth_light(np.concatenate([held_v[:held_pre].astype(np.float32), blend,
                                                             frames[ovl:ovl + m].astype(np.float32)]))
+                        # the sound's crossfade is the blend alone: the few earlier frames are picture only (held_pre),
+                        # their sound is already out. Counting them here skipped 0.25 s of the new shot's sound
+                        new_a = aud[:, int(round((ovl - nb) * spf)):int(round(ovl * spf))]
                         nb += held_pre
                         emit(win[:nb])
                         if m:
                             frames[ovl:ovl + m] = win[nb:]  # this segment's own array, read just above
-                        new_a = aud[:, int(round((ovl - nb) * spf)):int(round(ovl * spf))]
                         ln = min(new_a.shape[1], held_a.shape[1])
                         if any(str(x).startswith("recording at") for x in seg.get("locked_lines") or []):
                             # lip sync: the opening is H3 saying the old ending again in its own timing; the old

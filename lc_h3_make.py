@@ -104,6 +104,8 @@ class LCH3Make:
         missing = [v for k, v in need.items() if p.get(k) is None]
         if missing:
             raise ValueError(f"[LC H3] Make: the pipe has no {', '.join(missing)}. Wire them into the LC MiniMax H3 Pipe V2.")
+        if plan.get("missing_refmods"):  # a shot made without it is of somebody else
+            raise ValueError("[LC H3] Make stopped before using the GPU:\n" + "\n".join(plan["missing_refmods"]))
         model = p["fl2va_model"]
         width, height = int(p.get("width") or 960), int(p.get("height") or 544)
         steps = int(p.get("total_steps") or 8)

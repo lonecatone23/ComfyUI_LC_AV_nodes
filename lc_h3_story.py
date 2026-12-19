@@ -825,6 +825,7 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
     for c in cast:
         if not re.match(r"[A-Z]", c["name"].strip()):
             warnings.append(f"🔠 Start the name \"{c['name']}\" with a capital letter: H3 reads it as a name (and who speaks) by the capital. In the shots you can write it any way.")
+    warnings += missing_refmods(story)
     # a look is one clause: "...curvy body. wearing a white sweater..." split at the period, and when the Segment
     # dropped Anika's clause from Nova's close-up, "wearing a white sweater and black pleated skirt" stayed and Nova
     # wore it (Coffee Date)
@@ -1055,9 +1056,24 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
     plan = {"version": 1, "source": "story", "project": str(story.get("project") or "untitled").strip() or "untitled",
             "story": cast_story, "style": style, "fps": FPS, "segment_s": round(snap_frames(DEFAULT_SECONDS) / FPS, 3),
             "overlap_s": round(ovl_s, 3), "segment_frames": snap_frames(DEFAULT_SECONDS), "overlap_frames": OVERLAP_FRAMES,
-            "segments": len(plan_shots), "shots": plan_shots, "warnings": warnings,
+            "segments": len(plan_shots), "shots": plan_shots, "warnings": warnings, "missing_refmods": missing_refmods(story),
             "created": time.strftime("%Y-%m-%d %H:%M:%S")}
     return plan, previews, warnings
+
+
+def missing_refmods(story: dict) -> list:
+    """One 🛑 line per cast card whose 🎴 RefMod can't be read. Without it that person would quietly be made from the
+    headshot, or from nothing: somebody else. LC H3 Make stops on these."""
+    from .lc_h3_refmod import refmod_path
+
+    out = []
+    for c in story.get("cast", []) or []:
+        rm = str((c or {}).get("refmod") or "").strip()
+        nm = str((c or {}).get("name") or "").strip()
+        if rm and nm and not _rm_members(rm):
+            why = "can't be read as a RefMod" if refmod_path(rm) else "isn't in models/refmods"
+            out.append(f"🛑 {nm}'s 🎴 RefMod {rm} {why}. Put the file back, or pick another (or none) on the cast card.")
+    return out
 
 
 def build_refs(story: dict):
@@ -1402,6 +1418,18 @@ class LCH3Story:
     DESCRIPTION = ("The whole movie on one node: cast, places and shots. Each shot shows its lines to read and edit; LC H3 Make "
                    "wraps the people, pictures and sound around them when the shot is made. Saves story.json and plan.json in "
                    "output/LC_H3/<project>/. A shot's 🎙 button locks a recorded line (Voice Studio) into its sound.")
+
+    @classmethod
+    def IS_CHANGED(cls, story=None, max_shot_seconds=20.0, **kwargs):
+        # only the 🎴 RefMod files: one put back, moved or made again reruns the Story, nothing else does
+        from .lc_h3_refmod import refmod_path
+
+        try:
+            names = sorted({str(c.get("refmod") or "").strip() for c in _parse(story).get("cast", [])} - {""}) if story else []
+            paths = [(n, refmod_path(n)) for n in names]
+            return json.dumps([(n, p, os.path.getmtime(p) if p else 0) for n, p in paths])
+        except Exception:
+            return ""
 
     def run(self, story, max_shot_seconds=20.0):
         data = _parse(story)

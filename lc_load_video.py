@@ -76,6 +76,9 @@ def probe(path):
         f = re.search(r"([\d.]+) fps", line) or re.search(r"([\d.]+) tbr", line)
         if f:
             info["fps"] = float(f.group(1))
+        base = re.search(r"([\d.]+)(k?) tbr", line)
+        if base and info["fps"] > 0:  # the average and the base rate disagree: the frame times are uneven
+            info["uneven"] = abs(float(base.group(1)) * (1000 if base.group(2) else 1) / info["fps"] - 1) > 0.005
     rot = re.search(r"rotation of (-?[\d.]+) degrees", err, re.IGNORECASE)
     if rot and round(abs(float(rot.group(1)))) % 180 == 90:
         # phone video: ffmpeg turns the frames upright, so they come out with width and height swapped
@@ -102,6 +105,9 @@ MODELS = {
     "Wan 2.2 5B (24 fps)": (24, 4, 1),
     "LTX (24 fps)": (24, 8, 1),
 }
+
+
+SELECTIONS = ["cut", "mark"]
 
 
 def fit_to(images, audio, src_fps, seconds, model):
@@ -151,7 +157,10 @@ def read_frames(path, info, cut=None):
     seek, dur = _cut_args(path, cut)
     w, h = info["width"], info["height"]
     size = w * h * 3
-    proc = subprocess.Popen([_ffmpeg_bin(), "-v", "error", *seek, "-i", path, *dur, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+    # phones and screen recorders save uneven frame times: without a fixed rate ffmpeg fills the gaps at its own rate
+    # (30 for a clip we call 22.22 fps) and the picture plays slow against the sound. Even clips come out untouched
+    rate = ["-vf", f"fps={info['fps']:g}"] if info.get("uneven") else []
+    proc = subprocess.Popen([_ffmpeg_bin(), "-v", "error", *seek, "-i", path, *dur, *rate, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=size)
     pbar = comfy.utils.ProgressBar(max(1, round((cut[1] - cut[0]) * info["fps"])) if cut else info["frames"])
     frames = []
@@ -240,31 +249,37 @@ class LCLoadVideo:
                                                     "tooltip": "The model the clip is for. It comes out at that model's frame rate, in the "
                                                                "nearest length it accepts, with the sound cut to match. Wire frame_count "
                                                                "into the model's length. Original = the file's own frame rate."}),
+                "selection": (SELECTIONS, {"default": "cut",
+                                           "tooltip": "cut: only the part between the handles comes out. mark: the whole video comes "
+                                                      "out and the handles only mark a part, sent on as start_time / end_time "
+                                                      "(LC H3 Redo uses them as the part to redo)."}),
             },
         }
 
-    RETURN_TYPES = ("IMAGE", "AUDIO", "FLOAT", "INT", "FLOAT", "FLOAT")
-    RETURN_NAMES = ("images", "audio", "fps", "frame_count", "seconds", "source_fps")
+    RETURN_TYPES = ("IMAGE", "AUDIO", "FLOAT", "INT", "FLOAT", "FLOAT", "FLOAT", "FLOAT")
+    RETURN_NAMES = ("images", "audio", "fps", "frame_count", "seconds", "source_fps", "start_time", "end_time")
     OUTPUT_TOOLTIPS = ("Every frame, at the file's own size.", "The sound (silence as long as the video when the file has none).",
                        "The frames' rate: the file's own, or the model's with fit_to_model set.",
                        "How many frames come out (with audio_only on: how many the cut has).",
-                       "How long the cut is, in seconds.", "The file's own frame rate, with fit_to_model set too.")
+                       "How long the cut is, in seconds.", "The file's own frame rate, with fit_to_model set too.",
+                       "Where the handles start, in seconds of the file.", "Where the handles end, in seconds of the file.")
     FUNCTION = "load"
     CATEGORY = "LC AV/io"
     DESCRIPTION = ("Loads a video file: every frame at its own size, its sound and its frame rate. Drag the two handles to keep "
                    "just a part; the start and finish frames show under the bar, and only that part is read. fit_to_model "
-                   "hands it over at the frame rate and length MiniMax H3, Wan 2.2 or LTX takes. Cancel works while it loads.")
+                   "hands it over at the frame rate and length MiniMax H3, Wan 2.2 or LTX takes. selection mark sends the whole "
+                   "video and only marks the part (for LC H3 Redo). Cancel works while it loads.")
 
     @classmethod
-    def IS_CHANGED(cls, path, audio_only=False, start_time=0.0, end_time=0.0, fit_to_model=AS_IS):
+    def IS_CHANGED(cls, path, audio_only=False, start_time=0.0, end_time=0.0, fit_to_model=AS_IS, selection="cut"):
         p = _resolve(path)
         try:
             st = os.stat(p)
-            return f"{p}|{st.st_size}|{st.st_mtime}|{bool(audio_only)}|{start_time}|{end_time}|{fit_to_model}"
+            return f"{p}|{st.st_size}|{st.st_mtime}|{bool(audio_only)}|{start_time}|{end_time}|{fit_to_model}|{selection}"
         except OSError:
             return p
 
-    def load(self, path, audio_only=False, start_time=0.0, end_time=0.0, fit_to_model=AS_IS):
+    def load(self, path, audio_only=False, start_time=0.0, end_time=0.0, fit_to_model=AS_IS, selection="cut"):
         if not (path or "").strip():
             raise ValueError("[LC Load Video] No video path came in. If it is wired to LC H3 Make, turn Make on: with "
                              "every shot made it just hands over the finished movie, nothing renders again.")
@@ -275,6 +290,8 @@ class LCLoadVideo:
         src_fps = fps = float(info["fps"])
         a, b = cut_range(info, start_time, end_time)
         cut = (a, b) if a > 0 or b < info["duration"] else None  # None: the whole file, read as it always was
+        if selection == "mark":  # the whole file comes out; the handles only travel on as start_time / end_time
+            cut = None
         fit = fit_to_model in MODELS and not audio_only
         wide = (a, min(info["duration"], b + 0.5)) if cut and fit else cut
         if audio_only:
@@ -295,9 +312,10 @@ class LCLoadVideo:
         what = "middle frame only (audio_only)" if audio_only else f"{count} frames"
         print(f"[LC Load Video] {os.path.basename(p)}: {what}, {info['width']} x {info['height']}, "
               f"{fps:g} fps, {'sound' if sound else 'no sound (silent track)'}"
-              + (f", {a:.2f}-{b:.2f} s of {info['duration']:.2f} s" if cut else ""))
+              + (f", {a:.2f}-{b:.2f} s of {info['duration']:.2f} s" if cut else "")
+              + (f", marked {a:.2f}-{b:.2f} s" if selection == "mark" else ""))
         # the bar on the node needs the file when the path came in through a wire
-        return {"ui": {"lc_video": [{"path": p}]}, "result": (images, audio, fps, count, count / fps, src_fps)}
+        return {"ui": {"lc_video": [{"path": p}]}, "result": (images, audio, fps, count, count / fps, src_fps, float(a), float(b))}
 
 
 def _view_info(path):

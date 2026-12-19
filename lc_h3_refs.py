@@ -85,17 +85,16 @@ def load_picture(file, crop=None, max_edge=2048):
 def face_frame(img):
     """A face picture shot from far away (a full-length photo) gives H3 a face of a few dozen pixels once it is shrunk
     to the video's size, and it makes up a new person. Uncropped face pictures are framed head and shoulders around
-    the biggest face (needs the YuNet model in models/facerestore). Returns (image, framed)."""
+    the biggest face (YuNet, downloaded on first use). Returns (image, framed)."""
     try:
-        from .lc_h3_segment import _face_models
-        pair = _face_models()
+        from .lc_h3_segment import _face_model
+        det = _face_model("find")
     except Exception:
-        pair = None
-    if pair is None:
+        det = None
+    if det is None:
         return img, False
     rgb = (img[0].clamp(0, 1).numpy() * 255).astype(np.uint8)
     H, W = rgb.shape[:2]
-    det = pair[0]
     det.setInputSize((W, H))
     _, faces = det.detect(np.ascontiguousarray(rgb[..., ::-1]))
     if faces is None or not len(faces):

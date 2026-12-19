@@ -39,6 +39,8 @@ const COLORS = {
     LCAudioVolume: { color: "#2a6a6a", bgcolor: "#2a6a6a" },
     LCFrameInterpolate: { color: "#1a5a7a", bgcolor: "#1a5a7a" },
     LCH3Destutter: { color: "#1a5a7a", bgcolor: "#1a5a7a" },
+    LCH3Redo: { color: "#1a5a7a", bgcolor: "#1a5a7a" },
+    LCH3RedoJoin: { color: "#1a5a7a", bgcolor: "#1a5a7a" },
     LCH3Upscale: { color: "#1a5a7a", bgcolor: "#1a5a7a" },
     LCH3UltimateUpscale: { color: "#1a5a7a", bgcolor: "#1a5a7a" },
     LCH3AudioSync: { color: "#2a6a6a", bgcolor: "#2a6a6a" },

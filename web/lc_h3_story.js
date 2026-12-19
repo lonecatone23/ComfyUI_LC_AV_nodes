@@ -584,7 +584,7 @@ const refmodHTML = (node, c, i) => {
     ? `🎴 ${rmName(cur)}: ${info ? `${info.pictures} angles (${info.angles.join(", ")})${info.voice ? " + a voice" : ""}` : "not found in models/refmods"}. H3 uses these angles for this person instead of the headshot and outfit pictures; close-ups get only the face angles. The look words still go in. The headshot stays for storyboard pictures.`
     : "🎴 RefMod: pick one from models/refmods (made with LC H3 RefMod Maker). It holds this person in every shot. Empty = the headshot and outfit pictures, as before.";
   return `<div class="lcst-rm" title="${esc(tip)}" style="width:84px;margin-top:4px">
-      ${thumb ? `<div style="width:84px;height:84px;border-radius:6px;background:#222 url('${thumb}') center/cover;outline:2px solid #c9a227"></div>` : cur ? `<div style="width:84px;height:40px;border-radius:6px;background:#2a2a33;color:#c9a227;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center">🎴 ${esc(rmName(cur).slice(0, 12))}</div>` : ""}
+      ${missing ? `<div style="width:84px;height:40px;border-radius:6px;background:#5a1616;color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center;outline:2px solid #e04040">🛑 RefMod not found</div>` : thumb ? `<div style="width:84px;height:84px;border-radius:6px;background:#222 url('${thumb}') center/cover;outline:2px solid #c9a227"></div>` : cur ? `<div style="width:84px;height:40px;border-radius:6px;background:#2a2a33;color:#c9a227;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center">🎴 ${esc(rmName(cur).slice(0, 12))}</div>` : ""}
       <select data-rm="${i}" style="width:84px;font-size:11px">${rmOptions(names, pick, missing)}</select>
     </div>`;
 };
@@ -1642,9 +1642,10 @@ function importProject(node, anchor) {
       const parts = [`${r.pictures} picture${r.pictures === 1 ? "" : "s"} added`];
       if (r.already_here) parts.push(`${r.already_here} already here`);
       if (r.renamed?.length) parts.push(`${r.renamed.length} renamed (another picture had the name)`);
-      const msg = `Imported "${r.project}": ${parts.join(", ")}.${r.missing?.length ? ` ⚠ ${r.missing.length} missing.` : ""}`;
-      status(node, msg, !!r.missing?.length);
-      toast(r.missing?.length ? "warn" : "success", msg);
+      const msg = `Imported "${r.project}": ${parts.join(", ")}.${r.missing?.length ? ` ⚠ ${r.missing.length} missing.` : ""}${r.models_missing?.length ? ` ⚠️ Not on this computer: ${r.models_missing.join(", ")}.` : ""}`;
+      const gaps = !!(r.missing?.length || r.models_missing?.length);
+      status(node, msg, gaps);
+      toast(gaps ? "warn" : "success", msg);
     };
     status(node, `Importing ${file.name}…`);
     const r = await send();
