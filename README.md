@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.19 · **60 nodes**
+* **Version:** 0.7.20 · **60 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -376,8 +376,8 @@ LC Showrunner Library/
     - **picture + sound**: new action and a new line. Put the quoted line in the prompt or the lips stop moving.
     - **picture only**: new action, the movie's sound stays.
     - **sound only**: the picture stays, H3 redoes the sound to it.
-    - **voice swap**: nothing renders. The voice on Join's **voice** input takes over the line, same words and timing.
-- **keep_voice** (on by default): a new line keeps the speaker's voice, taken from their own lines up to 14 seconds before and after the part.
+    - **voice swap**: nothing renders. The voice on Join's **voice** input takes over the line, same words and timing. Join's **passes** and **split_speech** show in this mode only.
+- **keep_voice** (on by default, shows with **picture + sound** and **sound only**): a new line keeps the speaker's voice, taken from their own lines up to 14 seconds before and after the part.
     - One voice per redo. With two people talking, plug a clip of the right one into **voice**.
 - ✋ Do not start or end in the middle of speech or motion.
     - Speech is checked for you: with the sound remade, a start or end inside a word moves to the nearest pause. **info** says when it does.
