@@ -431,9 +431,7 @@ class LCH3RedoJoin:
         k = rate / F
         i0 = int(round(redo["a"] * k))  # window start in the movie's frames
         n_win = min(int(round((redo["frames"] - redo["pad"]) * k)), take.shape[0], n_src - i0)
-        h_in = max(1, int(round(redo["r0"] * k)))  # held before the range (cross-dissolve in)
-        h_out = max(1, n_win - int(round(redo["r1"] * k)))  # held after (cross-dissolve out)
-        h_in, h_out = min(h_in, n_win // 2), min(h_out, n_win // 2)
+        h_in, h_out = self._holds(redo, k, i0, n_win, n_src)  # cross-dissolve in / out
         cut_in, cut_out = redo.get("cut_in"), redo.get("cut_out")
         if cut_in is not None or cut_out is not None:  # a movie cut on this side: switch on it, no dissolve across two shots
             end = i0 + n_win if cut_out is None else min(cut_out, n_src)
@@ -490,6 +488,15 @@ class LCH3RedoJoin:
         return self._finish(out, out_audio, i0, n_win, h_in, h_out, rate, sw, sh, n_src, notes, cut_in is not None, cut_out is not None)
 
     @staticmethod
+    def _holds(redo, k, i0, n_win, n_src):
+        """Dissolve lengths (frames) at the movie's rate. A range that touches the movie's first or last frame has nothing
+        held there, so the take starts (or ends) clean: a forced 1-frame dissolve left a ghosted first frame."""
+        h_in, h_out = int(round(redo["r0"] * k)), n_win - int(round(redo["r1"] * k))
+        h_in = 0 if i0 <= 0 and h_in < 1 else max(1, h_in)
+        h_out = 0 if i0 + n_win >= n_src and h_out < 1 else max(1, h_out)
+        return min(h_in, n_win // 2), min(h_out, n_win // 2)
+
+    @staticmethod
     def _xfade(whole, new, s0, sn, fi, fo):
         """new sound over whole[:, s0:s0+sn], equal-power crossfades fi in / fo out (samples)."""
         ch = max(whole.shape[0], new.shape[0])
@@ -512,9 +519,7 @@ class LCH3RedoJoin:
         k = rate / F
         i0 = int(round(redo["a"] * k))
         n_win = min(int(round((redo["frames"] - redo["pad"]) * k)), n_src - i0)
-        h_in = max(1, int(round(redo["r0"] * k)))
-        h_out = max(1, n_win - int(round(redo["r1"] * k)))
-        h_in, h_out = min(h_in, n_win // 2), min(h_out, n_win // 2)
+        h_in, h_out = self._holds(redo, k, i0, n_win, n_src)
         wave, sr = redo["audio"]
         if wave is None:
             raise ValueError("[LC H3 Redo Join] The movie has no sound to work on.")
