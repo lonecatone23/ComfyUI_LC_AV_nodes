@@ -377,7 +377,7 @@ class LCH3RedoJoin:
             "optional": {
                 "audio": ("AUDIO", {"lazy": True, "tooltip": "The take's sound (the audio decode of the same latent). Used for picture + sound and sound only."}),
                 "fps": ("FLOAT", {"default": 24.0, "min": 1.0, "max": 120.0, "step": 0.001, "forceInput": True, "tooltip": "The take's frame rate after your interpolation. Not wired = 24. If it disagrees with the frame count (a bypassed interpolation), the count wins."}),
-                "voice": ("AUDIO", {"tooltip": "voice swap only: who the range should sound like, one person talking (LC Voice Changer uses the first 10 s; longer, livelier clips swap cleaner)."}),
+                "voice": ("AUDIO", {"lazy": True, "tooltip": "voice swap only: who the range should sound like, one person talking (LC Voice Changer uses the first 10 s; longer, livelier clips swap cleaner)."}),
                 "passes": ("INT", {"default": 1, "min": 1, "max": 5, "tooltip": "voice swap only: LC Voice Changer passes. Past 3 it starts to smear."}),
                 "split_speech": ("BOOLEAN", {"default": True, "tooltip": "voice swap only. On: LC Audio Split takes the speech off first and only that is swapped, music and effects go back untouched. Off: the whole range's sound goes through the voice changer (quiet scenes only)."}),
             },
@@ -394,12 +394,13 @@ class LCH3RedoJoin:
                    "sound only keeps the movie's frames and fades in the take's sound; voice swap runs the range's speech "
                    "through LC Voice Changer with the voice input. take + take_audio are just the range, for a preview.")
 
-    def check_lazy_status(self, redo, images=None, audio=None, **kw):
-        """Only what the mode needs is asked for: voice swap nothing (no sampler, no decode, no Final Output chain),
-        sound only the take's sound, picture modes the take's frames (and its sound for picture + sound)."""
+    def check_lazy_status(self, redo, **kw):
+        """Only what the mode needs is asked for: voice swap just the voice (no sampler, no decode, no Final Output chain),
+        sound only the take's sound, picture modes the take's frames (and its sound for picture + sound). The other modes
+        never load the voice, so a missing voice file can't stop them. An input that isn't wired isn't in kw."""
         mode = redo.get("mode", "picture + sound" if redo.get("edit_sound") else "picture only")
-        want = {"voice swap": (), "sound only": ("audio",), "picture only": ("images",)}.get(mode, ("images", "audio"))
-        return [k for k in want if {"images": images, "audio": audio}[k] is None]
+        want = {"voice swap": ("voice",), "sound only": ("audio",), "picture only": ("images",)}.get(mode, ("images", "audio"))
+        return [k for k in want if k in kw and kw[k] is None]
 
     def join(self, redo, images=None, audio=None, fps=None, voice=None, passes=1, split_speech=True):
         from comfy_extras.nodes_minimax_h3 import _resize
