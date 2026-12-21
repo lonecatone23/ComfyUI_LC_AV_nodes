@@ -59,6 +59,11 @@ def _find(name):
     name = str(name or "").replace("\\", "/").strip()
     if not name:
         return ""
+    if name.startswith("LC_H3/"):  # a project's own copy (output/LC_H3/<project>/cast/...): that file or nothing
+        from .lc_h3_refs import inside_comfy
+
+        p = inside_comfy(os.path.join(folder_paths.get_output_directory(), *name.split("/")))
+        return p if p and p.lower().endswith(".safetensors") and os.path.isfile(p) else ""
     for n in (name.replace("/", os.sep), name):
         try:
             p = folder_paths.get_full_path(FOLDER, n)
@@ -407,6 +412,44 @@ def _strip(pictures, height=256):
     return torch.cat(row, dim=2)
 
 
+def save_proof(path, pictures, labels, height=768, per_row=5):
+    """One full-size sheet of every angle, captioned, next to the RefMod: <name>_proof.jpg."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+
+    tiles = []
+    for p, lab in zip(pictures, labels):
+        a = (p[0].detach().cpu().float().clamp(0, 1).numpy() * 255).round().astype(np.uint8)
+        im = Image.fromarray(a[..., :3])
+        im = im.resize((max(1, round(im.width * height / im.height)), height), Image.LANCZOS)
+        cap = Image.new("RGB", (im.width, height + 44), (24, 24, 24))
+        cap.paste(im, (0, 0))
+        d = ImageDraw.Draw(cap)
+        try:
+            font = ImageFont.truetype("arial.ttf", 28)
+        except OSError:
+            font = ImageFont.load_default()
+        d.text((12, height + 8), lab, fill=(230, 230, 230), font=font)
+        tiles.append(cap)
+    if not tiles:
+        return None
+    gap = 12
+    rows = [tiles[i:i + per_row] for i in range(0, len(tiles), per_row)]
+    w = max(sum(t.width for t in r) + gap * (len(r) - 1) for r in rows)
+    h = sum(r[0].height for r in rows) + gap * (len(rows) - 1)
+    sheet = Image.new("RGB", (w, h), (12, 12, 12))
+    y = 0
+    for r in rows:
+        x = 0
+        for t in r:
+            sheet.paste(t, (x, y))
+            x += t.width + gap
+        y += r[0].height + gap
+    out = os.path.splitext(path)[0] + "_proof.jpg"
+    sheet.save(out, quality=92)
+    return out
+
+
 def _free_path(folder, name):
     os.makedirs(folder, exist_ok=True)
     path, n = os.path.join(folder, name + ".safetensors"), 2
@@ -462,6 +505,11 @@ class LCH3RefModMaker:
                 "subfolder": ("STRING", {"default": "", "tooltip": "Folder inside models/refmods."}),
                 "overwrite": ("BOOLEAN", {"default": True, "tooltip": "On: a RefMod with the same name is replaced, so "
                                           "workflows that load it get the new one. Off: saves as name_2, name_3 ..."}),
+                "project": ("STRING", {"default": "", "tooltip": "A Showrunner project name: saves into that project's folder "
+                                       "(output/LC_H3/<project>/<subfolder>) instead of models/refmods. Its cards list it under "
+                                       "In this project. Blank = models/refmods."}),
+                "proof_sheet": ("BOOLEAN", {"default": True, "tooltip": "Also save every angle full size on one captioned sheet, "
+                                            "<name>_proof.jpg next to the RefMod, to check before you use it. Only when save is on."}),
             },
         }
 
@@ -479,15 +527,17 @@ class LCH3RefModMaker:
                    "ComfyUI-MiniMaxH3Mod reads too.")
 
     def make(self, pictures, vae, name, names, short_edge, save, voice=None, audio_vae=None, voice_seconds=None,
-             subfolder=None, overwrite=None):
+             subfolder=None, overwrite=None, project=None, proof_sheet=None):
         one = lambda v, d=None: (v[0] if isinstance(v, list) and v else (d if isinstance(v, list) or v is None else v))
         vae, name, names, short_edge, save = one(vae), one(name, ""), one(names, ""), one(short_edge, 1024), one(save, True)
         voice, audio_vae, voice_seconds, subfolder = one(voice), one(audio_vae), one(voice_seconds, 20.0), one(subfolder, "")
         overwrite = one(overwrite, True)
+        proof_sheet = one(proof_sheet, True)
+        project = str(one(project, "") or "").strip()
         name = re.sub(r"[^\w\-. ]", "_", str(name or "").strip()).strip(". ") or "my_character"
         labels = [re.sub(r"[^\w\-]", "_", n.strip()) for n in str(names or "").split(",") if n.strip()]
         frames = [img[b:b + 1] for img in (pictures or []) if img is not None for b in range(img.shape[0])]
-        items, shown = [], []
+        items, shown, shown_labels = [], [], []
         for i, frame in enumerate(frames):
             fitted = _fit(frame, short_edge)
             z = vae.encode(fitted)
@@ -497,6 +547,7 @@ class LCH3RefModMaker:
             items.append({"name": f"{name}_{angle}", "kind": "image", "latent": z, "angle": angle,
                           "pool": f"{fitted.shape[2]}x{fitted.shape[1]}px (short edge {short_edge})"})
             shown.append(fitted)
+            shown_labels.append(angle)
         if voice is not None:
             if audio_vae is None:
                 raise ValueError("LC H3 RefMod Maker: the voice clip needs audio_vae plugged in.")
@@ -517,12 +568,22 @@ class LCH3RefModMaker:
             sub = re.sub(r"[^\w\-. /\\]", "_", str(subfolder or "")).strip("/\\ ")
             if ".." in sub.replace("\\", "/").split("/"):
                 raise ValueError("subfolder can't leave models/refmods.")
-            root = folder_paths.get_folder_paths(FOLDER)[0]
-            folder = os.path.join(root, sub)
+            if project:  # a Showrunner project's own folder: the cards name it LC_H3/<project>/...
+                from .lc_h3_segment import project_dir
+
+                root = os.path.dirname(os.path.dirname(project_dir(project)))
+                folder = os.path.join(project_dir(project), sub)
+            else:
+                root = folder_paths.get_folder_paths(FOLDER)[0]
+                folder = os.path.join(root, sub)
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, name + ".safetensors") if overwrite else _free_path(folder, name)
             path = save_bundle(path, name, items)
-            lines.append("saved " + os.path.relpath(path, root))
+            lines.append("saved " + os.path.relpath(path, root).replace("\\", "/"))
+            if proof_sheet and shown:
+                proof = save_proof(path, shown, shown_labels)
+                if proof:
+                    lines.append("proof sheet " + os.path.relpath(proof, root).replace("\\", "/"))
         preview = _strip(shown) if shown else torch.zeros(1, 64, 64, 3)
         return {"ui": {"text": ["\n".join(lines)]}, "result": (items, "\n".join(lines), preview)}
 

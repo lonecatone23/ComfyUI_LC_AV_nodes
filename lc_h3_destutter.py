@@ -38,7 +38,7 @@ def _motion(images):
     sh = max(2, int(h * 256 / w) // 2 * 2)
     out, prev = [], None
     for i in range(n):
-        g = (images[i, ..., :3].float().mean(-1).clamp(0, 1) * 255).to(torch.uint8).numpy()
+        g = (images[i, ..., :3].float().mean(-1).clamp(0, 1) * 255).to(torch.uint8).cpu().numpy()
         g = cv2.resize(g, (256, sh), interpolation=cv2.INTER_AREA)
         if prev is not None:
             fl = np.linalg.norm(cv2.calcOpticalFlowFarneback(prev, g, None, 0.5, 3, 15, 3, 5, 1.2, 0), axis=2)

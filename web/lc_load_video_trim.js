@@ -109,6 +109,38 @@ function draw(node) {
   picture(node, "b", last);
 }
 
+/** The project name: its own widget, or the box wired into it (a primitive or a text node). */
+function projectOf(node) {
+  const inp = (node.inputs || []).find((i) => i.name === "project");
+  if (inp?.link != null) {
+    const link = node.graph?.links?.[inp.link] ?? node.graph?.links?.get?.(inp.link);
+    const src = link && node.graph.getNodeById(link.origin_id);
+    if (src?.type === "LCH3Project") {
+      // the project picker: a picked project, or with ➕ new project the name typed under it
+      const pick = String(src.widgets?.find((x) => x.name === "project")?.value || "");
+      if (pick.startsWith("📂")) return ""; // 📂 No project: the path box alone
+      const name = pick.startsWith("➕") ? src.widgets?.find((x) => x.name === "new_name")?.value : pick;
+      return String(name || "").trim();
+    }
+    const w = src?.widgets?.find((x) => typeof x.value === "string");
+    return String(w?.value || "").trim();
+  }
+  return String(W(node, "project")?.value || "").trim();
+}
+
+/** The path widget, or with it blank the project's newest movie. */
+async function showPath(node) {
+  const typed = String(W(node, "path")?.value || "").trim();
+  const project = typed ? "" : projectOf(node);
+  if (!project) return setVideo(node, typed);
+  try {
+    const j = await api.fetchApi(`/lc_av/project_movie?${new URLSearchParams({ project })}`).then((r) => r.json());
+    return setVideo(node, j.path || "");
+  } catch {
+    return setVideo(node, "");
+  }
+}
+
 async function setVideo(node, path) {
   const t = node._lcTrim;
   const p = String(path || "").trim();
@@ -199,19 +231,33 @@ app.registerExtension({
     proto.onNodeCreated = function () {
       const r = created?.apply(this, arguments);
       build(this);
-      for (const name of ["path", "start_time", "end_time", "fit_to_model", "selection"]) {
+      // a project box wired into project: follow it when its text changes (the path box blank). A timer, not a draw
+      // hook: Nodes 2.0 doesn't draw through LiteGraph
+      this._lcProjTimer = setInterval(() => {
+        if (!this.graph) return clearInterval(this._lcProjTimer);
+        const pr = String(W(this, "path")?.value || "").trim() ? "" : projectOf(this);
+        if (pr !== (this._lcProj ?? pr)) showPath(this);
+        this._lcProj = pr;
+      }, 800);
+      const removed = this.onRemoved;
+      this.onRemoved = function () {
+        clearInterval(this._lcProjTimer);
+        return removed?.apply(this, arguments);
+      };
+      for (const name of ["path", "start_time", "end_time", "fit_to_model", "selection", "project"]) {
         const w = W(this, name);
         if (!w) continue;
         const prev = w.callback;
         w.callback = (...args) => {
           const out = prev?.apply(w, args);
           if (name === "path" && String(w.value || "").trim() !== this._lcTrim.path) {
-            if (this._lcTrim.info) {
+            if (this._lcTrim.info && String(w.value || "").trim()) {
               // another video: the old cut means nothing on it
               for (const n of ["start_time", "end_time"]) if (W(this, n)) W(this, n).value = 0;
             }
-            setVideo(this, w.value);
-          } else draw(this);
+            showPath(this);
+          } else if (name === "project") showPath(this);
+          else draw(this);
           return out;
         };
       }
@@ -220,14 +266,15 @@ app.registerExtension({
     const configured = proto.onConfigure;
     proto.onConfigure = function () {
       const r = configured?.apply(this, arguments);
-      setVideo(this, W(this, "path")?.value);
+      setTimeout(() => showPath(this), 0); // after the whole graph is in: a wired project box has to exist
       return r;
     };
     const executed = proto.onExecuted;
     proto.onExecuted = function (message) {
       const r = executed?.apply(this, arguments);
       const p = message?.lc_video?.[0]?.path;
-      if (p && (this.inputs || []).some((i) => i.name === "path" && i.link != null)) setVideo(this, p); // the path came in through a wire
+      if (p && ((this.inputs || []).some((i) => i.name === "path" && i.link != null) || !String(W(this, "path")?.value || "").trim()))
+        setVideo(this, p); // the path came in through a wire, or from the project
       return r;
     };
   },

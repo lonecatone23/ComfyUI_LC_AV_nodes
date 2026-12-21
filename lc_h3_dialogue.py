@@ -18,6 +18,7 @@ import math
 import os
 import re
 import sys
+import uuid
 
 import numpy as np
 import torch
@@ -284,6 +285,20 @@ def _prompt(desc: str, tone: str, words: str, language: str, room: str) -> str:
             "non_diegetic_music:\nN/A")
 
 
+def _model_key(obj) -> str:
+    """A name for this very model, encoder or VAE. id() won't do: Python gives a freed model's id to the next one."""
+    if obj is None:
+        return ""
+    tag = obj.__dict__.get("_lc_take_stamp") if hasattr(obj, "__dict__") else None
+    if not tag:
+        tag = uuid.uuid4().hex
+        try:
+            obj._lc_take_stamp = tag
+        except AttributeError:
+            pass  # can't be marked: its takes are made again each time
+    return f"{tag}:{getattr(obj, 'patches_uuid', '')}"
+
+
 def _render(p: dict, model, voice, prompt: str, frames: int, seed: int):
     from comfy_extras import nodes_custom_sampler as cs
 
@@ -505,7 +520,7 @@ class LCH3Dialogue:
 
         import comfy.utils
         pbar = comfy.utils.ProgressBar(n_takes)
-        mid = id(model)
+        mid = [_model_key(model)] + [_model_key(p.get(k)) for k in ("fl2va_clip", "video_vae", "audio_vae")]
         sr_out, parts, clips, rows, info, cues, prompts = None, [], [], [], [], [], []
         levels, pool = [], []
         t, k, after_take = 0.0, 0, False

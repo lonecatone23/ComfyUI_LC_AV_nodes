@@ -139,10 +139,11 @@ def card_prompt(story: dict, kind: str, name: str, style: str = "") -> tuple:
             raise ValueError(f"[LC H3] No cast card named '{name}'. Add it on the Story node first.")
         who = str(c.get("who") or "person").strip()
         look = strip_clothes(str(c.get("look") or "")).strip().rstrip(".")
-        # a headshot, never clothes: the headshot's sweater beat every outfit picture (2026-11-02). Not "head and
-        # shoulders" or a torso: shoulders bring a top with them. Clothes come from outfit cards only.
-        return _sentences(f"A headshot of a {who}{' with ' + look if look else ''}. Looking straight at the camera with a calm, "
-                          f"neutral expression, soft even light, plain light grey background.{extra} {SUFFIX}"), c.get("name", "")
+        # upper body in a plain white tank top (12-20): the body type carries into every shot, and outfit pictures or
+        # RefMods (on anyone, or a mannequin) bring only the clothes. A head-only card let H3 make everyone slim
+        return _sentences(f"An upper body photo of a {who}{', ' + look if look else ''}, wearing a plain white tank top. Waist up, "
+                          f"looking straight at the camera with a calm, neutral expression, soft even light, plain light grey "
+                          f"background.{extra} {SUFFIX}"), c.get("name", "")
     p = _resolve(story.get("places", []), name, SLOT_OF[kind], "place")
     if not p:
         raise ValueError(f"[LC H3] No place card named '{name}'. Add it on the Story node first.")
@@ -165,7 +166,7 @@ class LCH3StoryCardPrompt:
             "required": {
                 "project_name": ("STRING", {"forceInput": True, "tooltip": "From LC H3 Story 🎬 (so the story is saved before it is read)."}),
                 "vae": ("VAE", {"tooltip": "The image model's VAE: the empty latent is made to fit it."}),
-                "kind": (KINDS, {"default": "cast card", "tooltip": "cast card: a front-facing headshot from the look, on plain grey. cast card + outfit: the headshot and the person head to toe in their outfit (from the card's outfit notes), one run: both slots of the cast card get filled. cast outfit: only the 👗 outfit picture. outfit: a change of clothes on the person who wears it, head to toe, on plain grey (an invisible mannequin when nobody wears it). place: the room, empty. 360 panorama: the room all the way round (2:1), for the 🌐 slot. prop: the object alone, on plain grey."}),
+                "kind": (KINDS, {"default": "cast card", "tooltip": "cast card: the person from the look, waist up in a plain white tank top, on plain grey. cast card + outfit: the headshot and the person head to toe in their outfit (from the card's outfit notes), one run: both slots of the cast card get filled. cast outfit: only the 👗 outfit picture. outfit: a change of clothes on the person who wears it, head to toe, on plain grey (an invisible mannequin when nobody or anyone wears it). place: the room, empty. 360 panorama: the room all the way round (2:1), for the 🌐 slot. prop: the object alone, on plain grey."}),
                 "name": ("STRING", {"default": "", "tooltip": "The cast, outfit, place or prop card. Blank = the first one."}),
                 "width": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 16, "tooltip": "0 = the size this kind wants (cast card and prop 1024 x 1024, outfit 896 x 1152, place 1344 x 768, 360 2048 x 1024)."}),
                 "height": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 16, "tooltip": "0 = the size this kind wants."}),

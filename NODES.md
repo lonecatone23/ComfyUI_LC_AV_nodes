@@ -33,6 +33,10 @@ Registered class IDs:
 * LCH3LineCuts
 * LCH3LipSyncPlan
 * LCH3Make
+* LCH3Project
+* LCH3ProjectMovie
+* LCH3ProjectPath
+* LCH3ProjectSettings
 * LCH3Redo
 * LCH3RedoJoin
 * LCH3RefModApply
@@ -42,6 +46,7 @@ Registered class IDs:
 * LCH3ShotCard
 * LCH3Story
 * LCH3StoryCardPrompt
+* LCH3StorySuite
 * LCH3UltimateUpscale
 * LCH3Upscale
 * LCH3VoiceDesign

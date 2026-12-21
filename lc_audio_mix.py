@@ -65,8 +65,12 @@ class LCAudioMix:
                                     "tooltip": "Loudest the mix may peak. Off target: turns the whole mix down when "
                                                "the sum would go over. With a target: a limiter catches only the "
                                                "loud moments so the target holds."})
-        return {"required": req, "optional": {t: ("AUDIO", {"tooltip": f"{t} (any length, rate or channels)"})
-                                              for t in _TRACKS}}
+        opt = {t: ("AUDIO", {"tooltip": f"{t} (any length, rate or channels)"}) for t in _TRACKS}
+        opt["music_fade_in"] = ("FLOAT", {"default": 0.0, "min": 0.0, "max": 60.0, "step": 0.1,
+                                          "tooltip": "Seconds the music takes to come in, from where it starts. 0 = no fade."})
+        opt["music_fade_out"] = ("FLOAT", {"default": 0.0, "min": 0.0, "max": 60.0, "step": 0.1,
+                                           "tooltip": "Seconds the music takes to fade away at the end of the mix. 0 = no fade."})
+        return {"required": req, "optional": opt}
 
     RETURN_TYPES = ("AUDIO", "STRING")
     RETURN_NAMES = ("audio", "info")
@@ -119,6 +123,16 @@ class LCAudioMix:
                 buf[:, s:s + seg.shape[-1]] = seg
             lay[t] = buf
         note = ""
+        if "music" in lay:
+            fi, fo = (max(0.0, float(kw.get(k) or 0.0)) for k in ("music_fade_in", "music_fade_out"))
+            s0 = min(n, placed["music"][0])
+            end = min(n, ends["music"])
+            if fi > 0 and end > s0:
+                k = min(end - s0, int(round(fi * sr)))
+                lay["music"][:, s0:s0 + k] *= np.linspace(0.0, 1.0, k, dtype=np.float32)
+            if fo > 0 and end > s0:
+                k = min(end - s0, int(round(fo * sr)))
+                lay["music"][:, end - k:end] *= np.linspace(1.0, 0.0, k, dtype=np.float32)
         if duck_music < 0 and "music" in lay and "speech" in lay:
             env = _envelope(lay["speech"].mean(0), sr, attack=0.05, release=0.4)
             on = np.clip(env / max(1e-6, 0.1 * float(env.max())), 0, 1)  # full duck once speech is within 20 dB of its peak

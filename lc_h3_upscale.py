@@ -24,7 +24,9 @@ import folder_paths
 from comfy_extras.nodes_custom_sampler import Noise_RandomNoise
 from comfy_extras.nodes_minimax_h3 import MiniMaxH3ImageToVideo
 
-from .lc_h3_segment import FPS, PLAN_TYPE, LCH3Assemble, _encode, _is_done, _read_audio, _seg_path, project_dir
+from .lc_h3_make import with_shot_loras
+from .lc_h3_segment import FPS, PLAN_TYPE, LCH3Assemble, _encode, _is_done, _read_audio, _seg_path, left_out_words, project_dir
+from .lc_h3_story import shot_loras
 from .vendor.mmh3_upscale.nodes import MMH3LatentUpscaleWithModelParams, MMH3SpatialSplitParams, MMH3UltimateUpscale
 
 SCALES = {"2x": 2.0, "1.5x": 1.5}
@@ -128,9 +130,13 @@ class LCH3Upscale:
         h = int(round(meta["height"] * s / 32)) * 32
         # the shot's own words, without the memory references (the upscale has no reference video)
         shot = shots[i - 1]
+        # the take's own LoRAs (what the card has now, for a take from before they were kept with it)
+        left_out = []
+        model = with_shot_loras(model, meta["loras"] if isinstance(meta.get("loras"), list) else shot_loras(shot), left_out)
         prompt = shot.get("prompt") or f"{plan.get('style', '')}\n\n{shot.get('action', '')}"
         positive = _out(MiniMaxH3ImageToVideo.execute(clip, vae, prompt, w, h, int(meta.get("frames", 124))))[0]
-        up_param = _out(MMH3LatentUpscaleWithModelParams.execute(upscale_model, w, h, "cuda", "fp16", True))[0]
+        up_param = _out(MMH3LatentUpscaleWithModelParams.execute(upscale_model, w, h, comfy.model_management.get_torch_device().type,
+                                                                 "fp16", True))[0]
         cols, rows = (3, 2) if w >= 1600 else (2, 2)
         split = _out(MMH3SpatialSplitParams.execute(w, h, "rows_cols", 512, 512, rows, cols, 128, 128, 64, 64, 256,
                                                     "later", "linear", 0.05, bool(brightness_match), "off", 32))[0]
@@ -154,9 +160,11 @@ class LCH3Upscale:
         _encode(frames, _seg_path(folder, i, "_up.mp4"), 16, audio=audio if aud.shape[-1] else None)  # a segment without sound: picture only
         meta["up"] = {"width": int(frames.shape[2]), "height": int(frames.shape[1]), "scale": upscale_by, "denoise": denoise, "steps": steps}
         meta_path = _seg_path(folder, i, ".json")
+        made_t = os.path.getmtime(meta_path)  # the Story board dates a take by its json: an upscale is not a new take
         with open(meta_path + ".tmp", "w", encoding="utf-8") as f:  # tmp + replace: a crash mid-write can't leave half a json
             json.dump(meta, f, indent=1, ensure_ascii=False)
         os.replace(meta_path + ".tmp", meta_path)
+        os.utime(meta_path, (made_t, made_t))
         saved = [k for k in range(1, len(shots) + 1) if _is_done(folder, k)]
         left = [k for k in saved if not os.path.exists(_seg_path(folder, k, "_up.mp4"))]
         info = f"Upscaled segment {i} of {len(shots)} to {frames.shape[2]} x {frames.shape[1]}. "
@@ -166,6 +174,8 @@ class LCH3Upscale:
             info += f"All {len(saved)} saved segments are upscaled; render the other {len(shots) - len(saved)} first, then upscale them too."
         else:
             info += "All done. " + _join(plan)
+        if left_out:
+            info = f"⚠️ Upscaled without {left_out_words(left_out)}. " + info
         print(f"[LC H3] {info}")
         preview = torch.from_numpy(frames[n // 2].astype(np.float32) / 255.0)[None]
         return {"ui": {"text": [info]}, "result": (preview, info)}

@@ -7,7 +7,7 @@
  */
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { withQueueLock, submitChecked, makesShots, waitForJob, runningIds } from "./lc_h3_queue.js";
+import { withQueueLock, submitChecked, makesShots, waitForJob, runningIds, everyNode } from "./lc_h3_queue.js";
 
 const NODE = "LCH3Story";
 const MIN_W = 620;
@@ -100,11 +100,21 @@ const CSS = `
 .lcst-tile .th b{position:absolute;top:2px;left:3px;background:#1a5a7a;color:#fff;border-radius:3px;padding:0 4px;font-size:11px}
 .lcst-tile .st{position:absolute;bottom:2px;left:3px;right:3px;background:#000b;border-radius:3px;padding:0 3px;font-size:10px;color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .lcst-tile .lcst-row{gap:2px;justify-content:space-between}
+.lcst-tile .us{font-size:10px;line-height:13px;color:#9a9a9a;max-height:39px;overflow:hidden;cursor:help}
+.lcst-tile .us span{white-space:nowrap}
+.lcst-tile .us b{white-space:nowrap;color:#ff8a65}
 .lcst-tile .lcst-b{padding:1px 5px;font-size:11px}
 .lcst-tile.chg{border-color:#c9a227}
 .lcst-tile.lck{border-color:#5a8fd8}
 .lcst-play{position:fixed;inset:8% 12%;background:#181818;border:1px solid #555;border-radius:8px;z-index:10000;display:flex;flex-direction:column;gap:6px;padding:8px;font:12px Arial,sans-serif;color:#ddd;box-shadow:0 10px 40px #000}
 .lcst-play video{flex:1;min-height:0;width:100%;background:#000;border-radius:4px}
+.lcst-play .tks{display:flex;gap:6px;overflow-x:auto;flex:0 0 auto;padding-bottom:4px}
+.lcst-play .tk{flex:0 0 190px;background:#222;border:1px solid #444;border-radius:5px;padding:4px;display:flex;flex-direction:column;gap:3px;cursor:pointer}
+.lcst-play .tk.sel{border-color:#eb4}
+.lcst-play .tk .th{height:100px;background:#111 center/cover;border-radius:3px}
+.lcst-play .tk .in{font-size:11px;line-height:15px;color:#bbb}
+.lcst-play .tk .in b{color:#fff}
+.lcst-play .tk .live{color:#5fd38a}
 .lcst-slot.sm{width:54px;height:30px;flex:0 0 54px;font-size:10px}
 .lcst-lock{opacity:.35;pointer-events:none}
 select.lcst-lock,select:disabled{opacity:.4;cursor:default}
@@ -215,11 +225,25 @@ function status(node, text, err, quiet) {
   }
 }
 
+// Nodes 2.0 only hands the wheel to a box with keyboard focus: over the Story panel it scrolls the panel straight away.
+// Ctrl+wheel, and a panel that all fits, still zoom the canvas; a text box you are typing in scrolls itself.
+window.addEventListener("wheel", (e) => {
+  if (!window.LiteGraph?.vueNodesMode || e.ctrlKey) return;
+  const box = e.target?.closest?.(".lcst")?.parentElement;
+  if (!box || box.scrollHeight <= box.clientHeight + 1) return;
+  const ta = e.target.closest("textarea");
+  if (ta && ta === document.activeElement && ta.scrollHeight > ta.clientHeight + 1) return;
+  box.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  e.preventDefault();
+  e.stopPropagation();
+}, { capture: true, passive: false });
+
 function ensureFace(node) {
   if (node.__lcst) return node.__lcst;
   ensureStyle();
   const wrap = document.createElement("div");
-  wrap.style.cssText = "overflow-y:auto;overflow-x:hidden;height:100%;box-sizing:border-box;background:#0a0a0a;border-radius:6px";
+  // contain:size: in Nodes 2.0 a panel taller than its node was cut off (no scrollbar, the shots out of reach)
+  wrap.style.cssText = "contain:size;overflow-y:auto;overflow-x:hidden;height:100%;box-sizing:border-box;background:#0a0a0a;border-radius:6px";
   const inner = document.createElement("div");
   inner.className = "lcst";
   wrap.appendChild(inner);
@@ -298,12 +322,51 @@ function picFromDrop(dt) {
 
 /** 🎙 Pick a recorded line for shot i: clips saved under output/audio (LC Save Audio), or an upload. The clip is
  * copied into the project's folder with its silence trimmed; its transcript fills an empty line box. */
+/** The workflow's Finish switches: nodes marked properties.lc_finish (SR Showrunner: the Post Processing group's switch). */
+function finishSwitches() {
+  return everyNode().filter((n) => n?.properties?.lc_finish && (n.widgets || []).some((w) => typeof w.value === "boolean"));
+}
+
+/** 🎬 Finish: the switch on, one run, the switch back as it was. With every shot made, Make only hands the draft on. */
+async function finishMovie(node, btn) {
+  const sw = finishSwitches();
+  if (!sw.length) return status(node, "🎬 This workflow has no Finish switch (SR Showrunner V5.0 has one).", true);
+  btn.disabled = true;
+  const set = (on) => sw.forEach((n) => {
+    const w = n.widgets.find((x) => typeof x.value === "boolean");
+    w.value = on;
+    w.callback?.(on);
+    n.apply?.(true);
+  });
+  const before = sw.map((n) => n.widgets.find((x) => typeof x.value === "boolean").value);
+  try {
+    await withQueueLock(async () => {
+      set(true);
+      try {
+        await submitChecked(null);
+      } finally {
+        sw.forEach((n, k) => {
+          const w = n.widgets.find((x) => typeof x.value === "boolean");
+          w.value = before[k];
+          w.callback?.(before[k]);
+          n.apply?.(true);
+        });
+      }
+    });
+    status(node, "🎬 Finishing: post processing runs on the draft. The Finish switch is back off.");
+  } catch (e) {
+    status(node, `🎬 ${e.message}`, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function openLinePicker(node, d, i, save) {
   document.querySelector(".lcst-pick")?.remove();
   const box = document.createElement("div");
   box.className = "lcst-pick";
   box.innerHTML = `<div class="lcst-pick-top"><b style="color:#eb4">🎙 Pick the recorded line</b>
-      <span class="lcst-tip">Clips saved in output/audio. The transcript next to a clip fills the line box.</span>
+      <span class="lcst-tip">📁 This project's own clips first, then output/audio. The transcript next to a clip fills the line box.</span>
       <button class="lcst-b" data-up>⬆ Upload…</button>
       <input data-find placeholder="filter by name or words" style="background:#1e1e1e;color:#ddd;border:1px solid #444;border-radius:4px;padding:3px 5px;width:200px">
       <span style="flex:1"></span><button class="lcst-b" data-close>✕</button></div>
@@ -335,7 +398,7 @@ function openLinePicker(node, d, i, save) {
   const load = async () => {
     list.innerHTML = `<span class="lcst-tip">loading…</span>`;
     try {
-      const j = await api.fetchApi(`/lc_h3/story/line_files?t=${Date.now()}`).then((r) => r.json());
+      const j = await api.fetchApi(`/lc_h3/story/line_files?project=${encodeURIComponent(d.project || "")}&t=${Date.now()}`).then((r) => r.json());
       if (j.error) throw new Error(j.error);
       const want = (box.querySelector("[data-find]").value || "").toLowerCase();
       list.innerHTML = "";
@@ -345,7 +408,7 @@ function openLinePicker(node, d, i, save) {
         row.style.cssText = "display:flex;gap:8px;align-items:center;padding:4px 6px;border:1px solid #333;border-radius:4px;cursor:pointer";
         row.title = `${f.path}\nClick to use it`;
         row.innerHTML = `<button class="lcst-b" data-play title="Listen">▶</button>
-          <span style="color:#eb4;min-width:180px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</span>
+          <span style="color:#eb4;min-width:180px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.mine ? "📁 " : ""}${esc(f.name)}</span>
           <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.speaker ? `<b>${esc(f.speaker)}:</b> ` : ""}${esc(f.text || "(no transcript)")}</span>`;
         row.onmouseenter = () => (row.style.borderColor = "#eb4");
         row.onmouseleave = () => (row.style.borderColor = "#333");
@@ -531,23 +594,27 @@ const cropCSS = (c) => {
 // ------------------------------------------------------------------ 🎴 RefMods (models/refmods) for the cast cards
 // The list is asked again when it is over 5 s old or a 🎴 picker is opened, so a RefMod made (or remade) since
 // shows up without reloading the page. The cards redraw only when the list really changed.
+const OUT_RM_TIP = "🎴 Outfit RefMod: one made with LC H3 RefMod Maker from the outfit picture. H3 takes the clothes from its angles and the face stays the person's own. 💾 Save copies it into the project.";
 let RM_LIST = null;
+let RM_FOR = null; // the project the list was asked for: its own copies are on it
 let RM_ASK = null;
 let RM_TIME = 0;
 const refmodFetch = (node) => {
   if (RM_ASK) return;
-  RM_ASK = api.fetchApi(`/lc_h3/story/refmods?t=${Date.now()}`).then((r) => r.json())
+  const project = getData(node).project || "";
+  RM_ASK = api.fetchApi(`/lc_h3/story/refmods?project=${encodeURIComponent(project)}&t=${Date.now()}`).then((r) => r.json())
     .then((j) => {
       const next = j.refmods || [];
-      const changed = JSON.stringify(next) !== JSON.stringify(RM_LIST);
+      const changed = JSON.stringify(next) !== JSON.stringify(RM_LIST) || RM_FOR !== project;
       RM_LIST = next;
+      RM_FOR = project;
       if (changed) render(node);
     })
     .catch(() => { RM_LIST = RM_LIST || []; })
     .finally(() => { RM_ASK = null; RM_TIME = Date.now(); });
 };
 const refmodList = (node) => {
-  if (!RM_LIST || Date.now() - RM_TIME > 5000) refmodFetch(node);
+  if (!RM_LIST || RM_FOR !== (getData(node).project || "") || Date.now() - RM_TIME > 5000) refmodFetch(node);
   return RM_LIST || [];
 };
 const rmName = (file) => String(file || "").replace(/\\/g, "/").split("/").pop().replace(/\.safetensors$/i, "");
@@ -555,37 +622,43 @@ const rmName = (file) => String(file || "").replace(/\\/g, "/").split("/").pop()
 const refmodInfo = (node, file) => {
   const list = refmodList(node);
   const f = String(file || "").replace(/\\/g, "/");
-  return list.find((r) => r.file === f) || (f ? list.find((r) => rmName(r.file).toLowerCase() === rmName(f).toLowerCase()) : undefined);
+  return list.find((r) => r.file === f) || (f && !f.startsWith("LC_H3/") ? list.find((r) => rmName(r.file).toLowerCase() === rmName(f).toLowerCase()) : undefined);
 };
 // "Characters/Parka Girl/x.safetensors" -> group "Characters ▸ Parka Girl"; a file at the top -> "models/refmods"
 const rmGroup = (file) => {
+  if (String(file || "").startsWith("LC_H3/")) return "In this project";
   const parts = String(file || "").split("/").slice(0, -1);
   return parts.length ? parts.join(" ▸ ") : "refmods";
 };
-const rmOptions = (names, pick, missing) => {
+const rmOptions = (names, pick, missing, empty = "🎴 RefMod…") => {
   const opt = (f, label) => `<option value="${esc(f)}"${f === pick ? " selected" : ""}>${label}</option>`;
-  let html = opt("", "🎴 RefMod…");
+  let html = opt("", empty);
   if (missing && pick) html += opt(pick, `⚠️ ${esc(rmName(pick))} (not found)`);
   const groups = {};
   for (const f of names) (groups[rmGroup(f)] ||= []).push(f);
-  for (const g of Object.keys(groups).sort((a, b) => (a === "refmods") - (b === "refmods") || a.localeCompare(b)))
+  for (const g of Object.keys(groups).sort((a, b) => (b === "In this project") - (a === "In this project") || (a === "refmods") - (b === "refmods") || a.localeCompare(b)))
     html += `<optgroup label="${esc(g)}">${groups[g].map((f) => opt(f, "🎴 " + esc(rmName(f)))).join("")}</optgroup>`;
   return html;
 };
-const refmodHTML = (node, c, i) => {
+// kind "face": a person's 🎴 RefMod (data-rm). kind "outfit": an outfit RefMod (data-rmw on the cast card, data-rmo on
+// an outfit card): its angles are outfit pictures, the face comes from the person
+const refmodHTML = (node, cur, attr, kind = "face") => {
   const list = refmodList(node);
-  const cur = c.refmod || "";
+  cur = cur || "";
   const info = refmodInfo(node, cur);
   const names = list.map((r) => r.file);
-  const missing = !!(cur && RM_LIST && !info);
+  const missing = !!(cur && RM_LIST && RM_FOR === (getData(node).project || "") && !info);
   const pick = info ? info.file : cur;
   const thumb = info?.thumb ? api.apiURL(`/view?${new URLSearchParams({ filename: info.thumb.split("/").pop(), subfolder: info.thumb.split("/").slice(0, -1).join("/"), type: "input" })}`) : "";
-  const tip = cur
-    ? `🎴 ${rmName(cur)}: ${info ? `${info.pictures} angles (${info.angles.join(", ")})${info.voice ? " + a voice" : ""}` : "not found in models/refmods"}. H3 uses these angles for this person instead of the headshot and outfit pictures; close-ups get only the face angles. The look words still go in. The headshot stays for storyboard pictures.`
-    : "🎴 RefMod: pick one from models/refmods (made with LC H3 RefMod Maker). It holds this person in every shot. Empty = the headshot and outfit pictures, as before.";
+  const what = info ? `${info.pictures} angles (${info.angles.join(", ")})${info.voice && kind === "face" ? " + a voice" : ""}` : "not found";
+  const tip = kind === "outfit"
+    ? (cur ? `🎴 ${rmName(cur)}: ${what}. H3 takes this outfit from these angles; the face comes from the headshot or the person's 🎴 RefMod.` : OUT_RM_TIP)
+    : cur
+      ? `🎴 ${rmName(cur)}: ${what}. H3 uses these angles for this person instead of the headshot. When a 👗 outfit RefMod or outfit card is worn, only the face angles go in; close-ups get only the face angles too. The look words still go in.`
+      : "🎴 RefMod: pick one made with LC H3 RefMod Maker. It holds this person in every shot. 💾 Save copies it into the project. Empty = the headshot and outfit pictures, as before.";
   return `<div class="lcst-rm" title="${esc(tip)}" style="width:84px;margin-top:4px">
       ${missing ? `<div style="width:84px;height:40px;border-radius:6px;background:#5a1616;color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center;outline:2px solid #e04040">🛑 RefMod not found</div>` : thumb ? `<div style="width:84px;height:84px;border-radius:6px;background:#222 url('${thumb}') center/cover;outline:2px solid #c9a227"></div>` : cur ? `<div style="width:84px;height:40px;border-radius:6px;background:#2a2a33;color:#c9a227;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center">🎴 ${esc(rmName(cur).slice(0, 12))}</div>` : ""}
-      <select data-rm="${i}" style="width:84px;font-size:11px">${rmOptions(names, pick, missing)}</select>
+      <select ${attr} style="width:84px;font-size:11px">${rmOptions(names, pick, missing, kind === "outfit" ? "👗 RefMod…" : "🎴 RefMod…")}</select>
     </div>`;
 };
 
@@ -601,13 +674,19 @@ function robeOf(d) {
   for (const c of d.cast || []) {
     const nm = String(c.name || "").trim();
     if (!nm) continue;
-    out[nm] = c.outfit_picture?.filename ? [{ id: `${c.id}_dress`, label: "outfit 1", card: null, pic: c.outfit_picture }] : [];
+    out[nm] = c.outfit_picture?.filename || c.outfit_refmod ? [{ id: `${c.id}_dress`, label: "outfit 1", card: null, pic: c.outfit_picture?.filename ? c.outfit_picture : null }] : [];
   }
   for (const o of d.outfits || []) {
     const who = String(o.who || "").trim();
-    if (!String(o.name || "").trim() || !out[who]) continue;
+    if (!String(o.name || "").trim()) continue;
+    // 👥 anyone ("*"): every person gets it, each with their own id (same as the server's _wearers)
+    const wearers = who === "*" ? (d.cast || []).filter((c) => String(c.name || "").trim()).map((c) => [String(c.name).trim(), `${o.id}_${c.id}_outfit`])
+      : [[who, `${o.id}_outfit`]];
     const name = String(o.name).trim().replace(/^(the|a|an)\s+/i, "").replace(/\.$/, "");
-    out[who].push({ id: `${o.id}_outfit`, label: name ? `the ${name}` : `outfit ${out[who].length + 1}`, card: o, pic: o.picture?.filename ? o.picture : null });
+    for (const [w, id] of wearers) {
+      if (!out[w]) continue;
+      out[w].push({ id, label: name ? `the ${name}` : `outfit ${out[w].length + 1}`, card: o, pic: o.picture?.filename ? o.picture : null });
+    }
   }
   return out;
 }
@@ -1148,6 +1227,25 @@ async function refreshBoard(node) {
   }
 }
 
+// what a take was made with, on its tile: "RefMod ✓ voice ✓ LoRA ✗"
+const USED = { refmod: "RefMod", face: "face", outfit: "outfit", place: "place", prop: "prop", look: "look", voice: "voice", line: "🎙 line",
+  lora: "LoRA", start: "start frame", end: "end frame", memory: "face memory", carry: "rolls on" };
+function usedLine(segs) {
+  const used = segs.flatMap((g) => g.used || []);
+  const lost = segs.flatMap((g) => g.left_out || []);
+  if (!segs.some((g) => g.made)) return "";
+  const kinds = Object.keys(USED);
+  const bad = kinds.filter((k) => lost.some((x) => x.k === k));
+  const good = kinds.filter((k) => used.some((x) => x.k === k) && !bad.includes(k));
+  const names = kinds.filter((k) => used.some((x) => x.k === k)).map((k) => {
+    const who = [...new Set(used.filter((x) => x.k === k).map((x) => (k === "lora" ? `${loraBase(x.n)}${x.s ? ` at ${x.s}` : ""}` : x.n)).filter(Boolean))];
+    return USED[k] + (who.length ? ` (${who.join(", ")})` : "");
+  });
+  const why = [...new Set(segs.map((g) => g.left_out_text).filter(Boolean))].join(", ");
+  const tip = (names.length ? `In this take: ${names.join(", ")}.` : "In this take: your words only.") + (why ? ` Left out: ${why}.` : "");
+  return `<div class="us" title="${esc(tip)}">${bad.map((k) => `<b>${USED[k]} ✗</b>`).concat(good.map((k) => `<span>${USED[k]} ✓</span>`)).join(" ") || "<span>words only</span>"}</div>`;
+}
+
 function paintBoard(node) {
   const el = node.__lcst?.wrap.querySelector("[data-board]");
   const j = node.__lcst?.board;
@@ -1170,11 +1268,12 @@ function paintBoard(node) {
     const st = queued ? "⏳ queued" : locked ? "🔒 locked" : broken ? "⚠ join broken: ↻ it" : changed ? "✏️ changed since made" : made ? `✅ made${segs.length > 1 ? ` · ${segs.length} parts` : ""}` : some ? "◐ part made" : "⬜ not made";
     return `<div class="lcst-tile${changed || broken ? " chg" : ""}${locked ? " lck" : ""}"${broken ? ` title="This shot rolls on from shot ${i}, which was remade after this take: the join jumps. ↻ this shot to make it carry on from the new ending."` : ""}>
       <div class="th" data-bplay="${i}" style="${thumb ? `background-image:url('${fileURL(thumb)}')` : ""}" title="${some ? "▶ Play" : "Not made yet"}">
-        <b>${i + 1}</b>${thumb ? "" : "not made"}<span class="st">${st}</span></div>
+        <b>${i + 1}</b>${thumb ? "" : "not made"}<span class="st">${st}</span></div>${usedLine(segs)}
       <div class="lcst-row">
         <button class="lcst-b" data-bplay="${i}" ${some ? "" : "disabled"} title="Play this shot (📌 grab a frame as an anchor from the player)">▶</button>
-        <button class="lcst-b" data-brepair="${i}" ${locked || !made || segs.length > 1 ? "disabled" : ""} title="${segs.length > 1 ? "Repair works on one-part shots: this one is made in parts" : "Repair: a new take of this shot that keeps its last moment, so a keep-rolling shot after it still joins (the old take is kept in takes/)"}">🩹</button>
-        <button class="lcst-b" data-bredo="${i}" ${locked ? "disabled" : ""} title="${made ? "Redo: a whole new take, new ending too. A keep-rolling shot after it then needs ↻ as well (the old take is kept in takes/)" : "Make this shot"}">↻</button>
+        <button class="lcst-b" data-btakes="${i}" ${segs.some((g) => g.takes) ? "" : "disabled"} title="Takes: see every take of this shot, play them and put an older one back">🎞${Math.max(0, ...segs.map((g) => g.takes || 0)) > 1 ? Math.max(...segs.map((g) => g.takes || 0)) : ""}</button>
+        <button class="lcst-b" data-brepair="${i}" ${locked || !made || segs.length > 1 ? "disabled" : ""} title="${segs.length > 1 ? "Repair works on one-part shots: this one is made in parts" : "Repair: a new take of this shot that keeps its last moment, so a keep-rolling shot after it still joins (the old take is kept: 🎞)"}">🩹</button>
+        <button class="lcst-b" data-bredo="${i}" ${locked ? "disabled" : ""} title="${made ? "Redo: a whole new take, new ending too. A keep-rolling shot after it then needs ↻ as well (the old take is kept: 🎞)" : "Make this shot"}">↻</button>
         <button class="lcst-b" data-block="${i}" ${some ? "" : "disabled"} title="${locked ? "Unlock" : "Lock: ↻ and redo leave it alone"}">${locked ? "🔓" : "🔒"}</button>
       </div></div>`;
   }).join("") || `<span class="lcst-tip">Add a shot to start.</span>`;
@@ -1185,6 +1284,7 @@ function paintBoard(node) {
     const segs = (by[s.id]?.segments || []).filter((g) => g.made);
     if (segs.length) openPlayer(node, segs, s, Number(b.dataset.bplay));
   }));
+  el.querySelectorAll("[data-btakes]").forEach((b) => (b.onclick = () => openTakes(node, Number(b.dataset.btakes))));
   el.querySelectorAll("[data-bredo]").forEach((b) => (b.onclick = () => makeShot(node, Number(b.dataset.bredo), "redo")));
   el.querySelectorAll("[data-brepair]").forEach((b) => (b.onclick = () => makeShot(node, Number(b.dataset.brepair), "repair")));
   el.querySelectorAll("[data-block]").forEach((b) => (b.onclick = async () => {
@@ -1199,6 +1299,85 @@ function paintBoard(node) {
     }
     refreshBoard(node);
   }));
+}
+
+/** 🎞: every take of a shot. Click one to play it, ✅ puts it back on the shot and joins the movie again (no GPU). */
+async function openTakes(node, i) {
+  document.querySelector(".lcst-play")?.remove();
+  const project = getData(node).project;
+  const shot = getData(node).shots[i];
+  const box = document.createElement("div");
+  box.className = "lcst-play";
+  box.innerHTML = `<div class="lcst-row"><b style="color:#eb4">🎞 Shot ${i + 1}: takes</b><span data-tinfo class="lcst-tip" style="flex:1"></span>
+      <button class="lcst-b" data-close>✕</button></div><video controls></video><div data-tlist></div>`;
+  document.body.appendChild(box);
+  const v = box.querySelector("video");
+  const info = (t, bad) => {
+    const e = box.querySelector("[data-tinfo]");
+    e.textContent = t;
+    e.style.color = bad ? "#ff8a65" : "";
+  };
+  const close = () => (v.pause(), box.remove());
+  box.querySelector("[data-close]").onclick = close;
+  box.addEventListener("keydown", (e) => (e.stopPropagation(), e.key === "Escape" && close()), true);
+  let busy = false;
+  const show = (t, card) => {
+    v.src = fileURL(t.video);
+    box.querySelectorAll(".tk").forEach((c) => c.classList.toggle("sel", c === card));
+  };
+  const load = async (text = "") => {
+    const j = await api.fetchApi(`/lc_h3/story/takes?project=${encodeURIComponent(project)}&shot_id=${encodeURIComponent(shot.id)}`).then((r) => r.json());
+    if (j.error) throw new Error(j.error);
+    const parts = j.parts || [];
+    const list = box.querySelector("[data-tlist]");
+    list.innerHTML = parts.map((p, a) => `${parts.length > 1 ? `<div class="lcst-tip">Part ${p.part} of ${parts.length}</div>` : ""}<div class="tks">${p.takes.map((t, b) => `
+      <div class="tk" data-tk="${a}:${b}" title="${esc([t.action, t.left_out_text ? `Left out: ${t.left_out_text}` : ""].filter(Boolean).join("\n"))}">
+        <div class="th" style="${t.thumb ? `background-image:url('${fileURL(t.thumb)}')` : ""}"></div>
+        <div class="in"><b>Take ${t.take}</b> ${t.live ? `<span class="live">● in the movie</span>` : ""}<br>${esc(t.when)} · ${t.seconds} s${t.upscaled ? " · upscaled" : ""}<br>Seed ${esc(t.seed)}</div>
+        ${t.live ? "" : `<button class="lcst-b" data-tuse="${a}:${b}" ${p.locked ? "disabled" : ""} title="${p.locked ? "This shot is locked 🔒. Unlock it on its tile first." : "This take goes back on the shot, with its own sound and latent. The one in the movie now stays in this list."}">✅ Use this take</button>`}
+      </div>`).join("")}</div>`).join("") || `<div class="lcst-tip">No takes yet.</div>`;
+    const at = (k) => k.split(":").map(Number);
+    list.querySelectorAll("[data-tk]").forEach((c) => (c.onclick = () => {
+      const [a, b] = at(c.dataset.tk);
+      show(parts[a].takes[b], c);
+      v.play().catch(() => {});
+    }));
+    list.querySelectorAll("[data-tuse]").forEach((btn) => (btn.onclick = async (e) => {
+      e.stopPropagation();
+      if (busy) return;
+      busy = true;
+      const [a, b] = at(btn.dataset.tuse);
+      const t = parts[a].takes[b];
+      btn.disabled = true;
+      btn.textContent = "⏳ putting it back…";
+      v.pause();
+      v.removeAttribute("src"); // an open file can't be moved on Windows
+      v.load();
+      try {
+        const r = await api.fetchApi("/lc_h3/story/take_use", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ project, shot_id: shot.id, part: parts[a].part, take: t.take, workflow: app.graph.serialize() }) }).then((x) => x.json());
+        if (r.error) throw new Error(r.error);
+        const msg = `Take ${t.take} is back on shot ${i + 1}.` + (r.joined ? " The movie is joined again." : "");
+        status(node, msg + (r.problem ? ` ${r.problem}` : ""), !!r.problem);
+        await load(r.problem || msg);
+        if (r.problem) info(r.problem, true);
+      } catch (err) {
+        await load().catch(() => {});
+        info(err.message, true);
+      } finally {
+        busy = false;
+        refreshBoard(node);
+      }
+    }));
+    const first = list.querySelector("[data-tk]");
+    if (first) show(parts[Number(first.dataset.tk.split(":")[0])].takes[0], first);
+    info(text || "Click a take to play it.");
+  };
+  try {
+    await load();
+  } catch (e) {
+    info(e.message, true);
+  }
 }
 
 /** ▶: the shot's parts one after the other (the parts the movie uses); 📌 grabs the frame on screen as an anchor of
@@ -1293,10 +1472,7 @@ function openPlayer(node, segs, shot, i, movie) {
 }
 
 function findSegment() {
-  const all = [];
-  const walk = (g) => (g?._nodes || g?.nodes || []).forEach((n) => (all.push(n), n.subgraph && walk(n.subgraph)));
-  walk(app.graph);
-  return all.filter((n) => (n.type === "LCH3Segment" || n.type === "LCH3Make") && n.mode !== 2 && n.mode !== 4);
+  return everyNode(true).filter((n) => (n.type === "LCH3Segment" || n.type === "LCH3Make") && n.mode !== 2 && n.mode !== 4);
 }
 
 /** One run of the Segment / Make node on segment `index` as a redo of that segment only (redo_after = just this
@@ -1375,7 +1551,7 @@ let loraFitSig = "";
 function pollLoraFits() {
   const fit = window.LC123LoraFit;
   if (!fit) return;
-  const stories = (app.graph?._nodes || []).filter((n) => n.type === NODE && n.__lcst);
+  const stories = everyNode().filter((n) => n.type === NODE && n.__lcst);
   const loras = [...new Set(stories.flatMap((n) => (getData(n).shots || []).flatMap((s) => (s.loras || []).map((x) => x.lora))).filter(Boolean))];
   const make = findSegment().find((n) => n.type === "LCH3Make") || findSegment()[0];
   let model = null;
@@ -1523,7 +1699,7 @@ function openWriter(node) {
 
 // ------------------------------------------------------------------ project row
 /** A small dropdown under a button: closes on a click outside or Escape. */
-function openMenu(anchor, html) {
+function openMenu(anchor, html, onClose) {
   document.querySelector(".lcst-menu")?.remove();
   const menu = document.createElement("div");
   menu.className = "lcst-menu";
@@ -1534,12 +1710,96 @@ function openMenu(anchor, html) {
   menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + "px";
   const close = () => {
     menu.remove();
+    onClose?.();
     document.removeEventListener("pointerdown", outside, true);
   };
   const outside = (e) => !menu.contains(e.target) && close();
   setTimeout(() => document.addEventListener("pointerdown", outside, true), 0);
   menu.addEventListener("keydown", (e) => (e.stopPropagation(), e.key === "Escape" && close()), true);
   return { menu, close };
+}
+
+/** 🎤 on a cast card: your own clip, or a voice that comes with the pack (▶ to listen). */
+async function openVoiceMenu(node, d, anchor, save, uploadOwn) {
+  let list = [];
+  try {
+    list = (await api.fetchApi("/lc_h3/story/pack_voices").then((r) => r.json())).voices || [];
+  } catch (_) {}
+  if (!list.length) return uploadOwn();
+  let player = null;
+  const { menu, close } = openMenu(anchor, `<div class="it" data-own>⬆ My own clip…</div>` + list.map((v, k) =>
+    `<div class="it" data-v="${k}" title="${esc(v.about)}" style="display:flex;gap:6px;align-items:center"><button class="lcst-b" data-hear="${k}" title="Listen">▶</button><span style="flex:1">${esc(v.name)}</span></div>`).join(""),
+    () => player?.pause());
+  menu.querySelector("[data-own]").onclick = () => (close(), uploadOwn());
+  menu.querySelectorAll("[data-hear]").forEach((b) => (b.onclick = (e) => {
+    e.stopPropagation();
+    const was = b.textContent === "⏸";
+    player?.pause();
+    menu.querySelectorAll("[data-hear]").forEach((x) => (x.textContent = "▶"));
+    if (was) return;
+    player = new Audio(api.apiURL(`/lc_av/voice_file?name=${encodeURIComponent(list[Number(b.dataset.hear)].file)}`));
+    player.onended = () => (b.textContent = "▶");
+    b.textContent = "⏸";
+    player.play().catch(() => (b.textContent = "▶"));
+  }));
+  menu.querySelectorAll("[data-v]").forEach((it) => (it.onclick = async () => {
+    const v = list[Number(it.dataset.v)];
+    close();
+    try {
+      const r = await api.fetchApi("/lc_h3/story/pack_voice", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: d.project, name: v.file }) }).then((x) => x.json());
+      if (r.error) throw new Error(r.error);
+      d.cast[Number(anchor.dataset.voice)].voice = r.slot;
+      save(true);
+      status(node, `🎤 ${v.name} is the voice now.`);
+    } catch (e) {
+      status(node, e.message, true);
+    }
+  }));
+}
+
+/** 💾 on a card: its words, pictures and voice into the LC Showrunner Library. A card saved before asks first. */
+async function saveCard(node, kind, card, anchor, replace = false) {
+  try {
+    const r = await api.fetchApi("/lc_h3/library/save_card", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, card, replace }) }).then((x) => x.json());
+    if (r.error) throw new Error(r.error);
+    if (r.exists) {
+      const { menu, close } = openMenu(anchor, `<span class="lcst-tip">${esc(r.name)} is in your Library already.</span>
+        <div class="it" data-yes>💾 Update it</div><div class="it" data-no>Leave it</div>`);
+      menu.querySelector("[data-yes]").onclick = () => (close(), saveCard(node, kind, card, anchor, true));
+      menu.querySelector("[data-no]").onclick = close;
+      return;
+    }
+    status(node, `💾 ${r.name} is in your Library (${r.files} file${r.files === 1 ? "" : "s"}).`);
+  } catch (e) {
+    status(node, e.message, true);
+  }
+}
+
+/** 📚 Saved: the cards you saved with 💾. A click adds one to this story. */
+async function openSavedCards(node, d, kind, anchor, save) {
+  let list = [];
+  try {
+    list = (await api.fetchApi(`/lc_h3/library/cards?kind=${kind}&t=${Date.now()}`).then((r) => r.json())).cards || [];
+  } catch (_) {}
+  const { menu, close } = openMenu(anchor, list.length ? list.map((x, k) => {
+    const pic = x.card.picture || x.card.outfit_picture || x.card.panorama;
+    return `<div class="it" data-k="${k}" style="display:flex;gap:8px;align-items:center">${pic ? `<img src="${viewURL(pic)}&preview=webp;60" style="width:36px;height:36px;object-fit:cover;border-radius:3px">`
+      : `<span style="width:36px"></span>`}<span style="flex:1">${esc(x.card.name || x.folder)}${x.missing.length ? ` <span class="lcst-warn">⚠️ ${x.missing.length} missing</span>` : ""}</span></div>`;
+  }).join("") : `<span class="lcst-tip">Nothing saved yet. 💾 on a card puts it here.</span>`);
+  menu.querySelectorAll("[data-k]").forEach((it) => (it.onclick = () => {
+    const card = list[Number(it.dataset.k)].card;
+    close();
+    if (d[kind].some((x) => String(x.name || "").trim().toLowerCase() === String(card.name || "").trim().toLowerCase())) {
+      return status(node, `${card.name} is in this story already.`, true);
+    }
+    const base = { cast: { who: "woman", look: "", picture: null, voice: null }, outfits: { who: "", description: "", picture: null },
+      places: { description: "", sound: "", picture: null, anchors: [] }, props: { description: "", picture: null } }[kind];
+    d[kind].push({ ...base, ...card, id: uid({ cast: "c", outfits: "o", places: "p", props: "r" }[kind]) });
+    save(true);
+    status(node, `📚 ${card.name} added.`);
+  }));
 }
 
 /** 📂 Load: the saved projects, newest first, as a dropdown. */
@@ -1573,7 +1833,7 @@ function saveProjectAs(node, anchor) {
       const j = await api.fetchApi("/lc_h3/story/save_as", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ story: d, name, max_shot_seconds: widget(node, "max_shot_seconds")?.value || 20 }) }).then((r) => r.json());
       if (j.error) throw new Error(j.error);
-      setData(node, { ...d, project: j.project }, true);
+      setData(node, { ...d, ...(j.story || {}), project: j.project }, true); // its cards point at the copy's own files
       markSaved(node, j.saved);
       status(node, `Saved as "${j.project}"${j.copied ? " (made shots copied)" : ""}. You're working on the copy now.`);
       refreshBoard(node);
@@ -1715,6 +1975,7 @@ async function openProject(node, name) {
     const s = { ...blank(), ...j.story, project: name };
     setData(node, s, true);
     status(node, j.story.imported ? `Imported "${name}" from the old Shot List. Check it, then 💾 Save.` : `Loaded "${name}".`);
+    checkFiles(node);
   } catch (e) {
     status(node, e.message, true);
   }
@@ -1758,6 +2019,95 @@ async function newProject(node) {
   }
 }
 
+// ------------------------------------------------------------------ the project's own files (lc_h3_project_files.py)
+/** Saving copied pictures, voices and RefMods into the project folder: the cards point at those copies from now on. Only
+ * the slots that still hold the old file change, so anything picked in the meantime stays. */
+function applyFiles(node, files) {
+  if (!files?.pics?.length && !files?.refmods?.length) return false;
+  const d = getData(node);
+  const key = (p) => [p.type || "input", String(p.subfolder || ""), p.filename].join("|");
+  const pics = new Map((files.pics || []).map(([a, b]) => [key(a), b]));
+  const mods = new Map(files.refmods || []);
+  let hit = false;
+  const walk = (x) => {
+    if (!x || typeof x !== "object") return;
+    if (!Array.isArray(x) && typeof x.filename === "string") {
+      const to = pics.get(key(x));
+      if (to) Object.assign(x, to), (hit = true);
+      return;
+    }
+    for (const k of ["refmod", "outfit_refmod"]) if (typeof x[k] === "string" && mods.has(x[k])) (x[k] = mods.get(x[k])), (hit = true);
+    for (const v of Object.values(x)) walk(v);
+  };
+  for (const k of ["cast", "outfits", "places", "props", "shots"]) walk(d[k]);
+  if (!hit) return false;
+  if (files.refmods?.length) RM_LIST = null; // the project's new copies aren't on the list yet
+  setData(node, d, true);
+  return true;
+}
+
+const SLOT_NAME = { refmod: "🎴 RefMod", outfit_refmod: "👗 outfit RefMod", picture: "picture", outfit_picture: "👗 outfit", voice: "🎤 voice", panorama: "360", anchors: "angle",
+  start: "start frame", end: "end frame", line_audio: "🎙 line" };
+
+/** The strip under the project name: an original that was overwritten or deleted, or a copy that is missing. The movie
+ * keeps using the project's own files until you choose. */
+async function checkFiles(node) {
+  const project = getData(node).project;
+  if (!project || !node.__lcst) return;
+  let items = [];
+  try {
+    items = (await api.fetchApi(`/lc_h3/story/files?project=${encodeURIComponent(project)}&t=${Date.now()}`).then((r) => r.json())).items || [];
+  } catch (_) {
+    return;
+  }
+  if (getData(node).project !== project) return; // another project was opened meanwhile
+  node.__lcst.files = { project, items };
+  const told = (node.__lcst.told ||= new Set());
+  const fresh = items.filter((x) => !told.has(x.state + x.rel));
+  for (const x of fresh) told.add(x.state + x.rel);
+  if (fresh.length) toast("warn", fresh.map((x) => fileWords(x)).join("\n"), 15000);
+  paintFiles(node);
+}
+
+function fileWords(x) {
+  const what = `${x.name ? `${x.name}'s ` : ""}${SLOT_NAME[x.slot] || "file"} (${x.file})`;
+  if (x.state === "lost") return `🛑 ${what} is missing from the project folder.${x.back ? "" : " The original is gone too: pick another file on the card."}`;
+  return `⚠️ The original of ${what} was replaced with another file. This project still uses its own copy.`;
+}
+
+function paintFiles(node) {
+  const el = node.__lcst?.wrap.querySelector("[data-files]");
+  if (!el) return;
+  const f = node.__lcst.files;
+  const items = f?.project === getData(node).project ? f.items : [];
+  const shots = (x) => (x.shots.length ? ` Shot${x.shots.length > 1 ? "s" : ""} ${x.shots.join(", ")}.` : "");
+  el.innerHTML = items.map((x, k) => `<div class="lcst-row" style="margin-top:4px">
+      <span class="${x.state === "lost" ? "lcst-stop" : x.state === "changed" ? "lcst-warn" : "lcst-tip"}" style="flex:1">${esc(fileWords(x))}${esc(shots(x))}</span>
+      ${x.state === "changed" ? `<button class="lcst-b pri" data-fuse="${k}|mine" title="Keep the file this project was made with, and stop asking about this one">Keep mine</button>
+        <button class="lcst-b" data-fuse="${k}|new" title="Copy the new file into the project and use it. Its shots turn ✏️ and the next Run makes them again: 🔒 the ones you want to keep">Use the new one</button>`
+      : x.back ? `<button class="lcst-b pri" data-fuse="${k}|back" title="Copy the original into the project folder again">Copy it back</button>` : ""}
+    </div>`).join("");
+  el.querySelectorAll("[data-fuse]").forEach((b) => (b.onclick = async () => {
+    const [k, use] = b.dataset.fuse.split("|");
+    const x = items[Number(k)];
+    b.disabled = true;
+    try {
+      const r = await api.fetchApi("/lc_h3/story/file_use", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: f.project, rel: x.rel, use }) }).then((y) => y.json());
+      if (r.error) throw new Error(r.error);
+      if (applyFiles(node, r.files)) await saveProject(node);
+      if (use === "new") {
+        status(node, x.shots.length ? `${x.name}: the new file is in. Shot${x.shots.length > 1 ? "s" : ""} ${x.shots.join(", ")} turned ✏️: Run makes ${x.shots.length > 1 ? "them" : "it"} again, 🔒 keeps ${x.shots.length > 1 ? "them" : "it"}.` : `${x.name}: the new file is in.`);
+        refreshBoard(node);
+      }
+    } catch (e) {
+      status(node, e.message, true);
+    }
+    checkFiles(node);
+  }));
+  fit(node);
+}
+
 async function saveProject(node) {
   const d = getData(node);
   try {
@@ -1768,10 +2118,13 @@ async function saveProject(node) {
     }).then((r) => r.json());
     if (j.error) throw new Error(j.error);
     markSaved(node, j.saved);
-    status(node, `Saved "${j.project}".` + (j.moved?.length ? ` Takes of shots that moved went to takes/: ${j.moved.join(", ")}.` : ""));
+    const copied = new Set([...(j.files?.pics || []), ...(j.files?.refmods || [])].map((x) => JSON.stringify(x[1]))).size;
+    applyFiles(node, j.files);
+    status(node, `Saved "${j.project}".` + (copied ? ` ${copied} file${copied > 1 ? "s" : ""} copied into the project.` : "") + (j.moved?.length ? ` Shots taken out keep their takes: ${j.moved.join(", ")}. Put the shot back and they return.` : ""));
   } catch (e) {
     status(node, e.message, true);
   }
+  checkFiles(node);
 }
 
 // ------------------------------------------------------------------ ✨ make this, ↶ the picture before
@@ -2005,7 +2358,8 @@ function render(node) {
 
   face.inner.innerHTML = `
     <section class="lcst-part lcst-top">
-    <div class="lcst-row">
+    ${node.type === SUITE ? '<style>.lcst-suitebar > :not([data-status]) { display: none !important; }</style>' : ""}
+    <div class="lcst-row${node.type === SUITE ? " lcst-suitebar" : ""}">
       <span class="lcst-n">🎬</span>
       <input data-k="project" value="${esc(d.project)}" placeholder="project name" title="The project folder: output/LC_H3/<name>/" style="width:170px">
       <button class="lcst-b" data-load title="Open a saved project (an old Shot List project is imported)">📂 Load</button>
@@ -2014,9 +2368,11 @@ function render(node) {
       <button class="lcst-b" data-new title="Clear the board for a new project. Saved projects stay on disk (📂 Load brings them back)">🆕 New</button>
       <button class="lcst-b" data-export title="The whole project as one zip (story, plan and every picture it uses) to open on another computer">📦 Export</button>
       <button class="lcst-b" data-import title="Open a zip from 📦 Export: its pictures go back into the input folder and the project into output/LC_H3">📥 Import</button>
+      <button class="lcst-b" data-finish style="display:none" title="Post processing on the newest draft or redo, once: upscale, frame rate, music, save as <project>_final. Use it once every shot is made. The Finish switch goes back off after.">🎬 Finish</button>
       <span class="lcst-status" data-status></span>
     </div>
     <div class="lcst-row"><span class="lcst-tip" data-size style="flex:1"></span></div>
+    <div data-files></div>
     <div class="lcst-row">
       <button class="lcst-b pri" data-write title="Type a short pitch: the model fills in the look, cast, places and shots once. After that it is all plain text you edit." >✨ Write the story</button>
       <select data-model style="flex:1" title="The model ✨ writes with (any text model under models/LLM). It loads for the one answer and unloads after."></select>
@@ -2031,36 +2387,42 @@ function render(node) {
         <div class="lcst-col" style="flex:0 0 84px">
           ${slotHTML(c.picture, `data-pic="c|${i}" title="Headshot: the face and hair. H3 takes who they are from it."`, "🙂 headshot", true)}
           ${slotHTML(c.outfit_picture, `data-pic="w|${i}" title="Outfit 1: the whole outfit, head to toe (✂ to crop). H3 takes the clothes from this picture, so the look words stay on the face."`, "👗 outfit", true)}
-          ${refmodHTML(node, c, i)}
+          ${refmodHTML(node, c.refmod, `data-rm="${i}"`)}
+          ${refmodHTML(node, c.outfit_refmod, `data-rmw="${i}"`, "outfit")}
         </div>
         <div class="lcst-col">
           <div class="lcst-row">
             <input data-c="${i}" data-f="name" value="${esc(c.name)}" placeholder="Name" style="width:110px">
             <select data-c="${i}" data-f="who" title="Tells people apart in the prompt">${opts(WHO, c.who || "woman")}</select>
             <span style="flex:1"></span>
-            <button class="lcst-b" data-voice="${i}" title="${esc(c.voice?.filename ? `Voice: ${c.voice.filename}. Click to change.${c.refmod ? " Your own clip wins over the RefMod's voice." : ""}` : refmodInfo(node, c.refmod)?.voice ? "Voice: from the 🎴 RefMod. Click to use your own clip instead." : "Add a voice clip (2-15 s): H3 copies the timbre, not the words")}">${c.voice?.filename ? "🎤 " + esc(c.voice.filename.slice(0, 14)) : refmodInfo(node, c.refmod)?.voice ? "🎤 from 🎴" : "🎤 voice"}</button>
+            <button class="lcst-b" data-voice="${i}" title="${esc(c.voice?.filename ? `Voice: ${c.voice.filename}. Click to change.${c.refmod ? " Your own clip wins over the RefMod's voice." : ""}` : refmodInfo(node, c.refmod)?.voice ? "Voice: from the 🎴 RefMod. Click to use your own clip instead." : "Add a voice clip (2-15 s): H3 copies the timbre, not the words")}">${c.voice?.filename ? "🎤 " + esc(c.voice.filename.replace(/^LC voice (.+)\.flac$/, "$1").slice(0, 14)) : refmodInfo(node, c.refmod)?.voice ? "🎤 from 🎴" : "🎤 voice"}</button>
             ${c.voice?.filename ? `<button class="lcst-b" data-novoice="${i}" title="Remove the voice">×</button>` : ""}
             <button class="lcst-b" data-copy="${i}" title="Copy name + look, to paste into any image workflow">📋</button>
+            <button class="lcst-b" data-keep="cast|${i}" title="Save this card to your Library (input/LC Showrunner Library), for any other story">💾</button>
             <button class="lcst-b" data-del="cast|${i}" title="Remove this person">${TRASH}</button>
           </div>
-          <textarea rows="2" data-c="${i}" data-f="look" placeholder="mid twenties, a soft oval face, green eyes, light freckles, fair skin, long wavy blonde hair" title="Describe the head and hair in detail, then stop: age, face, eyes, freckles, skin, hair. Never clothes. The headshot is made from this, and clothes in a headshot beat every outfit picture.">${esc(c.look)}</textarea>
+          <textarea rows="2" data-c="${i}" data-f="look" placeholder="mid twenties, a soft oval face, green eyes, light freckles, fair skin, long wavy blonde hair" title="Describe the person in detail: age, face, eyes, freckles, skin, hair, and the build (slim, curvy, heavyset, muscular). Never clothes. The cast card is made from this, waist up in a white tank top, and the build carries into every shot.">${esc(c.look)}</textarea>
           <input data-c="${i}" data-f="outfit_notes" value="${esc(c.outfit_notes)}" placeholder="👗 outfit, in full detail: a cream cable knit sweater, a black pleated skirt, knee-high black boots" title="Describe the whole outfit head to toe in detail. Only the 👗 outfit picture is made from this (LC H3 Story Card Prompt: cast card + outfit). H3 reads only the first piece of clothing as its name (&quot;wearing cream cable knit sweater&quot;), so put the main piece first.">
         </div></div>`).join("")}
-    <button class="lcst-b lcst-add" data-add="cast">➕ Add person</button>
+    <div class="lcst-row"><button class="lcst-b lcst-add" style="flex:1" data-add="cast">➕ Add person</button><button class="lcst-b lcst-add" style="width:auto" data-mine="cast" title="Add a card you saved with 💾">📚 Saved</button></div>
     </div></section>
 
     <section class="lcst-part"><div class="lcst-h"><span>👗 Outfits</span><span class="lcst-tip" style="flex:0;white-space:nowrap;font-weight:400">a change of clothes: pick it on a shot (👗), or name it in the action</span></div><div class="lcst-pb">
     ${d.outfits.map((o, i) => `<div class="lcst-card lcst-pc">
-        ${slotHTML(o.picture, `data-pic="o|${i}"`, "outfit picture", true)}
+        <div class="lcst-col" style="flex:0 0 84px">
+          ${slotHTML(o.picture, `data-pic="o|${i}"`, "outfit picture", true)}
+          ${refmodHTML(node, o.refmod, `data-rmo="${i}"`, "outfit")}
+        </div>
         <div class="lcst-col">
           <div class="lcst-row">
             <input data-o="${i}" data-f="name" value="${esc(o.name)}" placeholder="a simple name: gym clothes" style="flex:1" title="A simple name: red cocktail dress, yoga outfit, gym clothes. Never a list of pieces (shoes and pants pull close-ups wide). With a picture, this name is all H3 reads; the picture carries the rest. Pick it on a shot with 👗, or name it in the action.">
-            <select data-o="${i}" data-f="who" title="Who wears it">${opts(["", ...names], names.includes(o.who) ? o.who : "", { "": "who wears it…" })}</select>
+            <select data-o="${i}" data-f="who" title="Who wears it">${opts(["", "*", ...names], o.who === "*" || names.includes(o.who) ? o.who : "", { "": "who wears it…", "*": "👥 anyone" })}</select>
+            <button class="lcst-b" data-keep="outfits|${i}" title="Save this card to your Library (input/LC Showrunner Library), for any other story">💾</button>
             <button class="lcst-b" data-del="outfits|${i}" title="Remove this outfit">${TRASH}</button>
           </div>
           <textarea rows="2" data-o="${i}" data-f="description" placeholder="in full detail, head to toe: an off the shoulder grey cutoff sweatshirt, high waisted black leggings, white gym shoes" title="Describe the whole outfit head to toe in detail. The outfit picture is made from this. With a picture, H3 never reads these words; with no picture, they are all there is.">${esc(o.description)}</textarea>
         </div></div>`).join("")}
-    <button class="lcst-b lcst-add" data-add="outfits">➕ Add outfit</button>
+    <div class="lcst-row"><button class="lcst-b lcst-add" style="flex:1" data-add="outfits">➕ Add outfit</button><button class="lcst-b lcst-add" style="width:auto" data-mine="outfits" title="Add a card you saved with 💾">📚 Saved</button></div>
     </div></section>
 
     <section class="lcst-part"><div class="lcst-h"><span>📍 Places</span></div><div class="lcst-pb">
@@ -2074,9 +2436,15 @@ function render(node) {
           <div class="lcst-row">
             <input data-p="${i}" data-f="name" value="${esc(p.name)}" placeholder="the cafe" style="width:150px" title="Shots pick their place by this name">
             <input data-p="${i}" data-f="sound" value="${esc(p.sound)}" placeholder="sounds only: rain on the glass, cups clinking, footsteps (never who speaks)" title="Sounds you can hear. Do not write who speaks or 'nobody speaks': naming speech makes H3 speak." style="flex:1">
+            <button class="lcst-b" data-keep="places|${i}" title="Save this card to your Library (input/LC Showrunner Library), for any other story">💾</button>
             <button class="lcst-b" data-del="places|${i}" title="Remove this place">${TRASH}</button>
           </div>
           <textarea rows="2" data-p="${i}" data-f="description" placeholder="What is there: the room, the furniture, the light">${esc(p.description)}</textarea>
+          <div class="lcst-anch"><span class="lcst-tip" title="More angles of the same room, up to 3 (4 with the room picture). Each one goes to H3 as its own picture, so the room holds from every side. Best with Ref2VA. A 2x2 sheet in one picture comes out as a split screen: use separate pictures.">🧭 room angles</span>
+            ${(p.room_views || []).slice(0, 3).map((a, k) => slotHTML(a, `data-rview="${i}|${k}"`, "")).join("")}
+            ${(p.room_views || []).length < 3 ? slotHTML(null, `data-rview="${i}|new"`, "+") : ""}
+            ${p.panorama?.filename ? `<button class="lcst-b" data-r360="${i}" style="padding:2px 4px;font-size:11px" title="Cut the other three sides of the room from the 🌐 360 (90, 180 and 270 degrees from where the wide shot faces)">🧭 from 360</button>` : ""}
+          </div>
           <div class="lcst-anch"><span class="lcst-tip" title="Frames of this room that keep it the same across cuts (📌 on a made shot adds one)">📌 anchors</span>
             ${(p.anchors || []).map((a, k) => slotHTML(a, `data-anch="${i}|${k}"`, "")).join("")}
             ${slotHTML(null, `data-anch="${i}|new"`, "+")}
@@ -2089,7 +2457,7 @@ function render(node) {
           </div>
           <div class="lcst-vw" data-front="${i}"><canvas data-vv title="Drag to look around. Wheel or Shift + drag zooms."></canvas><canvas data-vs title="Click to jump there"></canvas></div>` : ""}
         </div></div>`).join("")}
-    <button class="lcst-b lcst-add" data-add="places">➕ Add place</button>
+    <div class="lcst-row"><button class="lcst-b lcst-add" style="flex:1" data-add="places">➕ Add place</button><button class="lcst-b lcst-add" style="width:auto" data-mine="places" title="Add a card you saved with 💾">📚 Saved</button></div>
     </div></section>
 
     <section class="lcst-part"><div class="lcst-h"><span>👜 Props</span><span class="lcst-tip" style="flex:0;white-space:nowrap;font-weight:400">a shot gets the picture when it names the prop</span></div><div class="lcst-pb">
@@ -2098,11 +2466,12 @@ function render(node) {
         <div class="lcst-col">
           <div class="lcst-row">
             <input data-r="${i}" data-f="name" value="${esc(r.name)}" placeholder="the red umbrella" style="flex:1" title="Name it in a shot's action with these exact words and the shot gets its picture">
+            <button class="lcst-b" data-keep="props|${i}" title="Save this card to your Library (input/LC Showrunner Library), for any other story">💾</button>
             <button class="lcst-b" data-del="props|${i}" title="Remove this prop">${TRASH}</button>
           </div>
           <textarea rows="2" data-r="${i}" data-f="description" placeholder="what it looks like: a red umbrella with a curved wooden handle">${esc(r.description)}</textarea>
         </div></div>`).join("")}
-    <button class="lcst-b lcst-add" data-add="props">➕ Add prop</button>
+    <div class="lcst-row"><button class="lcst-b lcst-add" style="flex:1" data-add="props">➕ Add prop</button><button class="lcst-b lcst-add" style="width:auto" data-mine="props" title="Add a card you saved with 💾">📚 Saved</button></div>
     </div></section>
 
     <section class="lcst-part"><div class="lcst-h"><span>🎞 Shots</span><span class="lcst-tip" style="flex:0;white-space:nowrap;font-weight:400">one shot = one segment</span>
@@ -2281,6 +2650,36 @@ function render(node) {
     if (!Object.keys(s.outfit).length) delete s.outfit;
     save(true);
   }));
+  q("[data-rview]").forEach((el) => {
+    const [i, k] = el.dataset.rview.split("|");
+    const p = d.places[Number(i)];
+    p.room_views = Array.isArray(p.room_views) ? p.room_views : [];
+    wireSlot(node, el, (pic) => {
+      if (k === "new") p.room_views.push(pic);
+      else p.room_views[Number(k)] = pic;
+      p.room_views = p.room_views.slice(0, 3);
+      save(true);
+    });
+    el.querySelector("[data-clr]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      p.room_views.splice(Number(k), 1);
+      save(true);
+    });
+  });
+  q("[data-r360]").forEach((b) => (b.onclick = async () => {
+    const p = d.places[Number(b.dataset.r360)];
+    b.disabled = true;
+    try {
+      const j = await api.fetchApi("/lc_h3/story/room_views", { method: "POST", body: JSON.stringify({ project: d.project || "", place: p }) }).then((r) => r.json());
+      if (j.error) throw new Error(j.error);
+      p.room_views = j.views;
+      save(true);
+      status(node, `🧭 ${p.name}: three more room angles cut from the 360.`);
+    } catch (e) {
+      status(node, `🧭 ${e.message}`);
+      b.disabled = false;
+    }
+  }));
   q("[data-anch]").forEach((el) => {
     const [i, k] = el.dataset.anch.split("|");
     const p = d.places[Number(i)];
@@ -2404,7 +2803,7 @@ function render(node) {
       q("[data-view]").forEach((b) => b._lcDraw?.());
     });
   });
-  q("[data-voice]").forEach((b) => (b.onclick = () => {
+  q("[data-voice]").forEach((b) => (b.onclick = () => openVoiceMenu(node, d, b, save, () => {
     const inp = document.createElement("input");
     inp.type = "file";
     inp.accept = "audio/*";
@@ -2418,15 +2817,23 @@ function render(node) {
       }
     };
     inp.click();
-  }));
+  })));
   q("[data-rec]").forEach((b) => (b.onclick = () => openLinePicker(node, d, Number(b.dataset.rec), save)));
   q("[data-norec]").forEach((b) => (b.onclick = () => {
     d.shots[Number(b.dataset.norec)].line_audio = null;
     save(true);
   }));
-  q("[data-rm]").forEach((sel) => (sel.onmousedown = () => refmodFetch(node)));
+  q("[data-rm],[data-rmw],[data-rmo]").forEach((sel) => (sel.onmousedown = () => refmodFetch(node)));
   q("[data-rm]").forEach((sel) => (sel.onchange = () => {
     d.cast[Number(sel.dataset.rm)].refmod = sel.value || null;
+    save(true);
+  }));
+  q("[data-rmw]").forEach((sel) => (sel.onchange = () => {
+    d.cast[Number(sel.dataset.rmw)].outfit_refmod = sel.value || null;
+    save(true);
+  }));
+  q("[data-rmo]").forEach((sel) => (sel.onchange = () => {
+    d.outfits[Number(sel.dataset.rmo)].refmod = sel.value || null;
     save(true);
   }));
   q("[data-novoice]").forEach((b) => (b.onclick = () => {
@@ -2465,6 +2872,11 @@ function render(node) {
     d.shots.splice(i + dir, 0, s);
     save(true);
   }));
+  q("[data-keep]").forEach((b) => (b.onclick = () => {
+    const [kind, i] = b.dataset.keep.split("|");
+    saveCard(node, kind, d[kind][Number(i)], b);
+  }));
+  q("[data-mine]").forEach((b) => (b.onclick = () => openSavedCards(node, d, b.dataset.mine, b, save)));
   q("[data-add]").forEach((b) => (b.onclick = () => {
     const list = b.dataset.add;
     if (list === "cast") d.cast.push({ id: uid("c"), name: "", who: d.cast.length % 2 ? "man" : "woman", look: "", picture: null, voice: null });
@@ -2531,6 +2943,13 @@ function render(node) {
   q("[data-saveas]").forEach((b) => (b.onclick = () => saveProjectAs(node, b)));
   q("[data-new]").forEach((b) => (b.onclick = () => newProject(node)));
   q("[data-export]").forEach((b) => (b.onclick = () => exportProject(node, b)));
+  q("[data-finish]").forEach((b) => {
+    b.onclick = () => finishMovie(node, b);
+    // shown only in a workflow with a Finish switch; the board can draw before that node has loaded
+    const show = () => (b.style.display = finishSwitches().length ? "" : "none");
+    show();
+    setTimeout(show, 1500);
+  });
   q("[data-import]").forEach((b) => (b.onclick = () => importProject(node, b)));
   q("[data-p360]").forEach((b) => (b.onclick = () => pano360FromRoom(node, Number(b.dataset.p360))));
 
@@ -2564,6 +2983,7 @@ function render(node) {
   }
   paintPreview(node);
   paintBoard(node);
+  paintFiles(node);
   paintSize(node);
   fit(node);
 }
@@ -2577,28 +2997,104 @@ function ensureIds(node) {
   if (changed) widget(node, "story").value = JSON.stringify(d);
 }
 
+
+// ------------------------------------------------------------------ LC H3 Story (Suite): the project is 📁 Project's
+const SUITE = "LCH3StorySuite";
+const isStory = (n) => n?.type === NODE || n?.type === SUITE;
+const PROJ_NONE = "📂 No project", PROJ_NEW = "➕ new project";
+
+/** The project the 📁 Project node wired into project gives ("" = none picked). */
+function suiteProject(node) {
+  const inp = (node.inputs || []).find((i) => i.name === "project");
+  if (inp?.link == null) return "";
+  const link = node.graph?.links?.[inp.link] ?? node.graph?.links?.get?.(inp.link);
+  let src = link && node.graph.getNodeById(link.origin_id);
+  if (src?.type === "GetNode") {
+    const nm = src.widgets?.[0]?.value;
+    const set = node.graph._nodes.find((n) => n.type === "SetNode" && n.widgets?.[0]?.value === nm);
+    const l2 = set?.inputs?.[0]?.link != null && (node.graph.links?.[set.inputs[0].link] ?? node.graph.links?.get?.(set.inputs[0].link));
+    src = l2 ? node.graph.getNodeById(l2.origin_id) : null;
+  }
+  if (!src) return "";
+  if (src.type !== "LCH3Project") return String(src.widgets?.find((w) => typeof w.value === "string")?.value || "").trim();
+  const pick = String(src.widgets?.find((w) => w.name === "project")?.value || "");
+  if (pick === PROJ_NONE) return "";
+  if (pick === PROJ_NEW) return String(src.widgets?.find((w) => w.name === "new_name")?.value || "").trim();
+  return pick;
+}
+
+/** Follows 📁 Project: the board it leaves is saved, the project it picks is loaded (an old one converted once first),
+ * and edits save by themselves a few seconds after the last change. */
+async function suiteTick(node) {
+  if (!node.__lcst || node.__lcstSuiteBusy) return;
+  node.__lcstSuiteBusy = true;
+  try {
+    const want = suiteProject(node);
+    const d = getData(node);
+    if (want !== (node.__lcstSuiteProj ?? d.project)) {
+      if (d.project && hasContent(d) && boardSig(d) !== node.__lcstSuiteSig) await saveProject(node); // leaving: keep its edits
+      node.__lcstSuiteProj = want;
+      if (!want) {
+        status(node, "Pick a project in 📁 Project.", true);
+      } else {
+        const c = await api.fetchApi("/lc_h3/story/convert", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ project: want }) }).then((r) => r.json()).catch(() => ({}));
+        const j = await api.fetchApi(`/lc_h3/story/load?project=${encodeURIComponent(want)}&t=${Date.now()}`).then((r) => r.json()).catch(() => ({}));
+        if (j.story) {
+          setData(node, { ...blank(), ...j.story, project: want, model: d.model }, true);
+          await new Promise((r) => setTimeout(r, 400)); // the board redraws first, then the message shows
+          status(node, c.converted ? `Converted "${want}" to the Suite: ${c.copied || 0} files copied into the project. The old story is kept as story_before_suite.json.`
+            : `Loaded "${want}".`);
+          checkFiles(node);
+        } else {
+          if (node.properties) node.properties.lcstMin = [];
+          node.__lcstBox?.clear?.();
+          setData(node, { ...blank(), project: want, model: d.model }, true);
+          await new Promise((r) => setTimeout(r, 400));
+          status(node, `New project "${want}". The board saves into it by itself.`);
+        }
+      }
+      node.__lcstSuiteSig = boardSig(getData(node));
+      node.__lcstSuiteEdit = 0;
+      return;
+    }
+    // edits save by themselves, 4 s after the last change
+    const sig = boardSig(d);
+    if (!want || sig === node.__lcstSuiteSig) return (node.__lcstSuiteEdit = 0);
+    if (!node.__lcstSuiteEdit) return (node.__lcstSuiteEdit = Date.now());
+    if (Date.now() - node.__lcstSuiteEdit < 4000) return;
+    if (d.project !== want) setData(node, { ...d, project: want }, false);
+    await saveProject(node);
+    node.__lcstSuiteSig = boardSig(getData(node));
+    node.__lcstSuiteEdit = 0;
+  } finally {
+    node.__lcstSuiteBusy = false;
+  }
+}
+
 app.registerExtension({
   name: "LC.AV.H3Story",
   setup() {
     setInterval(pollLoraFits, 2000); // ⚠️ on shot LoRAs that don't fit Make's model (needs LC123)
     // a finished run may have made a shot: every Story node looks for new takes
     api.addEventListener("execution_success", () => {
-      for (const n of app.graph?._nodes || []) if (n.type === NODE && n.__lcst) refreshBoard(n);
+      for (const n of everyNode()) if (isStory(n) && n.__lcst) refreshBoard(n), checkFiles(n); // a RefMod may have been made over
     });
     // a stopped or failed run made nothing: ⏳ queued goes back to what the shot was
     for (const ev of ["execution_interrupted", "execution_error"])
       api.addEventListener(ev, () => {
-        for (const n of app.graph?._nodes || []) if (n.type === NODE && n.__lcst?.queued) (n.__lcst.queued = {}), paintBoard(n);
+        for (const n of everyNode()) if (isStory(n) && n.__lcst?.queued) (n.__lcst.queued = {}), paintBoard(n);
       });
     // LC H3 Save to Story put a picture on a card (story.json is saved already): the open Story node takes it too
     api.addEventListener("executed", (e) => {
       const p = e.detail?.output?.lc_story_card?.[0];
       if (!p) return;
-      for (const n of app.graph?._nodes || []) if (n.type === NODE && getData(n).project === p.project) applyCard(n, p);
+      for (const n of everyNode()) if (isStory(n) && getData(n).project === p.project) applyCard(n, p);
     });
   },
   async beforeRegisterNodeDef(nodeType, nodeData) {
-    if (nodeData?.name !== NODE) return;
+    if (nodeData?.name !== NODE && nodeData?.name !== SUITE) return;
+    const suite = nodeData.name === SUITE;
     const onNodeCreated = nodeType.prototype.onNodeCreated;
     nodeType.prototype.onNodeCreated = function () {
       const r = onNodeCreated?.apply(this, arguments);
@@ -2607,6 +3103,7 @@ app.registerExtension({
       render(this);
       schedulePreview(this);
       if (!this.size || this.size[0] < MIN_W) this.setSize([MIN_W, this.computeSize()[1]]);
+      if (suite) this.__lcstSuite = true, this.__lcstSuiteTimer = setInterval(() => suiteTick(this), 1500);
       return r;
     };
     // never override configure() or touch node.pos: the default restore path runs untouched
@@ -2618,14 +3115,22 @@ app.registerExtension({
       ensureIds(this);
       render(this);
       schedulePreview(this);
-      pickUpNewerSave(this);
+      if (!suite) pickUpNewerSave(this); // the Suite node loads from 📁 Project instead
       fetchLibraryPics(this);
       return r;
     };
+    if (suite) {
+      const onRemoved = nodeType.prototype.onRemoved;
+      nodeType.prototype.onRemoved = function () {
+        clearInterval(this.__lcstSuiteTimer);
+        return onRemoved?.apply(this, arguments);
+      };
+    }
     const onExecuted = nodeType.prototype.onExecuted;
     nodeType.prototype.onExecuted = function (message) {
       const r = onExecuted?.apply(this, arguments);
       markSaved(this, message?.lc_saved?.[0]); // Run saved story.json
+      applyFiles(this, message?.lc_files?.[0]);
       return r;
     };
   },
@@ -2670,6 +3175,7 @@ function markSaved(node, t) {
 async function pickUpNewerSave(node) {
   const d = getData(node);
   if (!d.project) return;
+  checkFiles(node);
   try {
     const j = await api.fetchApi(`/lc_h3/story/load?project=${encodeURIComponent(d.project)}&t=${Date.now()}`).then((r) => r.json());
     const disk = j.story;

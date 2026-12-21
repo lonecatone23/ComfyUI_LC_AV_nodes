@@ -43,6 +43,26 @@ def _inside(path):
     return ""
 
 
+def project_movie(project) -> str:
+    """The newest movie in a Showrunner project's folder (the draft or a redo; <project>_final is left out), as a path inside output.
+    "" when the project has none yet."""
+    if not str(project or "").strip():
+        return ""
+    from .lc_h3_segment import project_dir
+
+    folder = project_dir(project)
+    try:
+        movies = [os.path.join(folder, f) for f in os.listdir(folder)
+                  if os.path.splitext(f)[1].lower() in _VIDEO_EXT and os.path.isfile(os.path.join(folder, f))
+                  and not re.search(r"_final(_\d+)?$", os.path.splitext(f)[0], re.I)]  # a finished movie is never worked on again
+    except OSError:
+        return ""
+    if not movies:
+        return ""
+    newest = max(movies, key=os.path.getmtime)
+    return os.path.relpath(newest, folder_paths.get_output_directory()).replace("\\", "/")
+
+
 def _resolve(path):
     """A video in ComfyUI's output, input or temp folder (absolute, or relative to one of them). Anything else is
     refused ("")."""
@@ -253,6 +273,9 @@ class LCLoadVideo:
                                            "tooltip": "cut: only the part between the handles comes out. mark: the whole video comes "
                                                       "out and the handles only mark a part, sent on as start_time / end_time "
                                                       "(LC H3 Redo uses them as the part to redo)."}),
+                "project": ("STRING", {"default": "", "tooltip": "A Showrunner project name. With the path blank, the "
+                                       "project's newest movie opens (the draft, or your latest redo). Type a path to "
+                                       "use another file."}),
             },
         }
 
@@ -271,15 +294,20 @@ class LCLoadVideo:
                    "video and only marks the part (for LC H3 Redo). Cancel works while it loads.")
 
     @classmethod
-    def IS_CHANGED(cls, path, audio_only=False, start_time=0.0, end_time=0.0, fit_to_model=AS_IS, selection="cut"):
-        p = _resolve(path)
+    def IS_CHANGED(cls, path, audio_only=False, start_time=0.0, end_time=0.0, fit_to_model=AS_IS, selection="cut", project=""):
+        p = _resolve(path if str(path or "").strip() else project_movie(project))
         try:
             st = os.stat(p)
             return f"{p}|{st.st_size}|{st.st_mtime}|{bool(audio_only)}|{start_time}|{end_time}|{fit_to_model}|{selection}"
         except OSError:
             return p
 
-    def load(self, path, audio_only=False, start_time=0.0, end_time=0.0, fit_to_model=AS_IS, selection="cut"):
+    def load(self, path, audio_only=False, start_time=0.0, end_time=0.0, fit_to_model=AS_IS, selection="cut", project=""):
+        if not (path or "").strip() and str(project or "").strip():
+            path = project_movie(project)
+            if not path:
+                raise ValueError(f"[LC Load Video] The project '{project}' has no movie yet. Make it in SR Showrunner first, "
+                                 "or type a path.")
         if not (path or "").strip():
             raise ValueError("[LC Load Video] No video path came in. If it is wired to LC H3 Make, turn Make on: with "
                              "every shot made it just hands over the finished movie, nothing renders again.")
@@ -382,6 +410,10 @@ _VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".gif", ".mpg", "
 try:  # the video's size before a run, for LC Size Pad 📐 (aspect: image) wired to LC Load Video
     from aiohttp import web
     from server import PromptServer
+
+    @PromptServer.instance.routes.get("/lc_av/project_movie")
+    async def _project_movie(request):
+        return web.json_response({"path": project_movie(request.rel_url.query.get("project", ""))})
 
     @PromptServer.instance.routes.get("/lc_av/video_size")
     async def _video_size(request):

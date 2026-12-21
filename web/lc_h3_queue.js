@@ -11,6 +11,53 @@ const MAKERS = new Set(["LCH3Make", "LCH3Segment"]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let chain = Promise.resolve();
 
+/** Every node in the workflow, subgraphs too. live: skip what a muted or bypassed subgraph holds (it doesn't run). */
+export function everyNode(live = false, graph = app.graph) {
+  const out = [];
+  const walk = (g) => {
+    for (const n of g?._nodes || g?.nodes || []) {
+      out.push(n);
+      if (n.subgraph && !(live && (n.mode === 2 || n.mode === 4))) walk(n.subgraph);
+    }
+  };
+  walk(graph);
+  return out;
+}
+
+/** The projects an API prompt's LC H3 Story nodes hold */
+export function projectsOf(output) {
+  const out = [];
+  for (const n of Object.values(output || {})) {
+    if ((n?.class_type !== "LCH3Story" && n?.class_type !== "LCH3StorySuite") || typeof n.inputs?.story !== "string") continue;
+    try {
+      out.push(String(JSON.parse(n.inputs.story).project || "untitled").trim());
+    } catch (_e) {}
+  }
+  return out;
+}
+
+/** The job running now that makes shots, as the queue holds it: [number, id, prompt, extra_data, outputs] */
+export async function runningShotJob() {
+  try {
+    return (await rawQueue()).running.find((it) => makesShots(it[2])) || null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+/** Queue a copy of a job as it was when it started, for when its workflow isn't the tab on screen. change(inputs) edits
+ * the Make / Segment node's inputs. Returns the prompt id, or throws. */
+export async function submitCopy(job, change) {
+  const prompt = JSON.parse(JSON.stringify(job[2]));
+  for (const n of Object.values(prompt)) if (MAKERS.has(n?.class_type)) change?.(n.inputs);
+  const body = { client_id: api.clientId, prompt, extra_data: job[3] || {} };
+  if (Array.isArray(job[4]) && job[4].length) body.partial_execution_targets = job[4];
+  const r = await api.fetchApi("/prompt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then((x) => x.json());
+  if (!r?.prompt_id) throw new Error(r?.error?.message || "ComfyUI didn't take the job (no prompt id came back).");
+  return String(r.prompt_id);
+}
+
 /** true when an API prompt (prompt.output, or the prompt of a /queue or /history item) makes shots */
 export function makesShots(output) {
   return Object.values(output || {}).some((n) => MAKERS.has(n?.class_type));

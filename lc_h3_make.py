@@ -17,38 +17,66 @@ import comfy.samplers
 from comfy_execution.graph import ExecutionBlocker
 
 from .lc_h3_refs import REFS_TYPE
-from .lc_h3_segment import PLAN_TYPE, LCH3Segment, LCH3SegmentSave, _is_done, _locked, note_first_size, project_dir
+from .lc_h3_segment import (PLAN_TYPE, LCH3Segment, LCH3SegmentSave, _is_done, _locked, _warn_ui, left_out_words, note_first_size,
+                            project_dir)
 from .lc_h3_story import changed_since_made
 
 NODE_ID = "LCH3Make"
 NODE_DISPLAY_NAME = "LC H3 Make (BETA) 🎥"
 PIPE_TYPE_V2 = "LC_H3_PIPE_V2"
+MAX_SEED = 2 ** 53 - 1  # the biggest number a browser holds exactly: a take's seed can be typed back into fixed_seed
 
 
-_LORA_CACHE: dict = {}  # path -> state dict: the next shot with the same LoRA doesn't read the file again
+_LORA_CACHE: dict = {}  # (path, date, size) -> state dict: the next shot with the same LoRA doesn't read the file again
 
 
-def with_shot_loras(model, loras: list):
+def _lora_path(name: str) -> str:
+    """The file for a LoRA name, written with either slash (a project from another computer)."""
+    import folder_paths
+
+    for n in dict.fromkeys((name, name.replace("\\", "/"), name.replace("/", "\\"))):
+        path = folder_paths.get_full_path("loras", n)
+        if path:
+            return path
+    return ""
+
+
+def _patch_count(model) -> int:
+    return sum(len(v) for v in (getattr(model, "patches", None) or {}).values())
+
+
+def with_shot_loras(model, loras: list, left_out: list | None = None, used: list | None = None):
     """The pipe's model (base LoRAs already on it) plus this shot's own LoRAs, on a patched copy: the base model is
-    left as it is, so the next shot starts without them."""
+    left as it is, so the next shot starts without them. used / left_out: filled with what went on and what didn't."""
     if not loras:
         return model
     import comfy.sd
     import comfy.utils
-    import folder_paths
+
+    def skip(x, why):
+        print(f"[LC H3] Make: ⚠️ LoRA {x['lora']} {why}: this shot is made without it.")
+        if left_out is not None:
+            left_out.append({"k": "lora", "n": x["lora"], "why": why})
 
     for x in loras:
-        path = folder_paths.get_full_path("loras", x["lora"])
+        path = _lora_path(x["lora"])
         if not path:
-            print(f"[LC H3] Make: LoRA not found, made without it: {x['lora']}")
+            skip(x, "isn't in models/loras")
             continue
-        sd = _LORA_CACHE.get(path)
+        key = (path, os.path.getmtime(path), os.path.getsize(path))  # trained again under the same name: read again
+        sd = _LORA_CACHE.get(key)
         if sd is None:
             sd = comfy.utils.load_torch_file(path, safe_load=True)
             while len(_LORA_CACHE) >= 3:
                 _LORA_CACHE.pop(next(iter(_LORA_CACHE)))
-            _LORA_CACHE[path] = sd
-        model, _ = comfy.sd.load_lora_for_models(model, None, sd, float(x["strength"]), 0)
+            _LORA_CACHE[key] = sd
+        patched, _ = comfy.sd.load_lora_for_models(model, None, sd, float(x["strength"]), 0)
+        if _patch_count(patched) <= _patch_count(model):  # nothing in it matches: a LoRA for another model
+            skip(x, "doesn't fit this model")
+            continue
+        model = patched
+        if used is not None:
+            used.append({"k": "lora", "n": x["lora"], "s": float(x["strength"])})
         print(f"[LC H3] Make: shot LoRA {x['lora']} at {float(x['strength']):g}")
     return model
 
@@ -78,6 +106,9 @@ class LCH3Make:
                 "color_match": req["color_match"],
                 "carry_on_line": req["carry_on_line"],
                 "prompt_format": opt["prompt_format"],
+                "fixed_seed": ("INT", {"default": 0, "min": 0, "max": MAX_SEED,
+                                       "tooltip": "0 = a new random seed for every shot and every redo. Any other number: every shot uses "
+                                                  "it, redos too, so you can change one thing and compare. A take's seed is in Make's info."}),
             },
             "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
@@ -98,7 +129,7 @@ class LCH3Make:
 
     def make_shot(self, plan, pipe, make, index, crf, refs=None, redo_after="this + the CONTINUE ones after it", refs_on="cuts only",
                   hold_scene=True, memory="clip", memory_gap=5.0, color_match=0.5, carry_on_line=True,
-                  prompt_format="sections (H3 trained)", prompt=None, extra_pnginfo=None):
+                  prompt_format="sections (H3 trained)", fixed_seed=0, prompt=None, extra_pnginfo=None):
         p = pipe if isinstance(pipe, dict) else {}
         need = {"fl2va_model": "the H3 model", "fl2va_clip": "the H3 text encoder", "video_vae": "the video VAE", "audio_vae": "the audio VAE"}
         missing = [v for k, v in need.items() if p.get(k) is None]
@@ -111,7 +142,8 @@ class LCH3Make:
         steps = int(p.get("total_steps") or 8)
         sampler_name = p.get("sampler_name") or "res_multistep"
         scheduler = p.get("scheduler") or "simple"
-        seed = random.randrange(2 ** 63)  # every shot and every redo gets its own (saved with the take)
+        fixed_seed = int(fixed_seed or 0)
+        seed = fixed_seed or random.randrange(1, MAX_SEED)  # every shot and every redo gets its own (saved with the take)
 
         # all remaining with every shot made: the shots edited since they were made are made again (Run = "make my
         # changes"), one after another; nothing edited: the finished movie is shown
@@ -129,6 +161,14 @@ class LCH3Make:
                     movie = os.path.join(folder, f"{os.path.basename(folder)}.mp4")
                     msg = (f"🎬 Every shot of {plan.get('project')} is made, and none was changed since. Edit a shot (its tile "
                            "on the Story turns ✏️) and Run to make it again, or ↻ a tile.")
+                    from . import lc_h3_takes as takes
+
+                    if not takes.movie_is_current(folder, disk):  # shots moved or removed
+                        try:
+                            takes.join_movie(folder, crf, extra_pnginfo)
+                            msg += "\n🎬 The movie was joined again: the order or the shots had changed."
+                        except (ValueError, OSError) as exc:
+                            msg += f"\n⚠️ {exc}"
                     print(f"[LC H3] Make: {msg}")
                     return {"ui": {"text": [msg]}, "result": (movie if os.path.exists(movie) else "", None, msg)}
                 make, index, more = "redo", edited[0], edited[1:]
@@ -140,9 +180,10 @@ class LCH3Make:
                     disk = json.load(f)
                 more = sorted(changed_since_made(folder, disk) - _locked(folder))
 
-        built = LCH3Segment().build(plan, p["fl2va_clip"], p["video_vae"], p["audio_vae"], index, width, height, seed, carry_on_line,
-                                    color_match, memory, memory_gap, None, None, prompt_format, redo_after, refs, refs_on, make,
-                                    hold_scene)
+        maker = LCH3Segment()
+        maker.keep_seed = bool(fixed_seed)  # a redo reseeds a repeated seed; with fixed_seed the repeat is the point
+        built = maker.build(plan, p["fl2va_clip"], p["video_vae"], p["audio_vae"], index, width, height, seed, carry_on_line,
+                            color_match, memory, memory_gap, None, None, prompt_format, redo_after, refs, refs_on, make, hold_scene)
         res = built["result"] if isinstance(built, dict) else built
         seg_text = (built.get("ui", {}).get("text") or [""])[0] if isinstance(built, dict) else ""
         if isinstance(res[0], ExecutionBlocker):  # every shot is made: nothing to do
@@ -160,7 +201,14 @@ class LCH3Make:
         from comfy_extras import nodes_custom_sampler as cs
 
         shot = (plan.get("shots") or [{}])[segment["index"] - 1] if segment.get("index") else {}
-        model = with_shot_loras(model, (shot or {}).get("loras") or [])  # this shot's own LoRAs, on top of the base ones
+        # this shot's own LoRAs, on top of the base ones; what went in and what didn't is saved with the take
+        segment["loras"] = list((shot or {}).get("loras") or [])
+        model = with_shot_loras(model, segment["loras"], segment.setdefault("left_out", []), segment.setdefault("used", []))
+        if segment["left_out"]:  # said before the GPU starts, so you can Stop
+            lost = left_out_words(segment["left_out"])
+            _warn_ui(segment.get("project", ""), f"Shot {(shot or {}).get('shot') or segment['index']} is being made without {lost}.",
+                     title="LC H3: something was left out", life=20000)
+            info = f"⚠️ Made without {lost}." + (f"\n{info}" if info else "")
         guider = cs.Guider_Basic(model)
         guider.set_conds(positive)
         sigmas = comfy.samplers.calculate_sigmas(model.get_model_object("model_sampling"), scheduler, steps).cpu()

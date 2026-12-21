@@ -9,6 +9,8 @@ old input/lc_h3_library/ paths are moved over when they load.
   GET  /lc_h3/library?category=cast|outfits|props|360  -> {"items": [...]}, each with its card text and a thumbnail URL
   GET  /lc_h3/library/thumb?stem=...                    -> the thumbnail
   POST /lc_h3/library/get {stem}                        -> {"pic": {...}, "item": {...}}: the full picture (downloaded once)
+  GET  /lc_h3/library/cards?kind=cast|outfits|places|props -> {"cards": [...]}: the cards you saved yourself
+  POST /lc_h3/library/save_card {kind, card, replace}   -> {"folder"} or {"exists": true}: <Section>/<Name>/ with its files + card.json
   POST /lc_h3/library/ensure {story}                    -> {"fetched": n, "moved": n, "story"}: downloads the library
                                                            pictures a story uses; "story" comes back when old paths moved
 """
@@ -129,6 +131,140 @@ def ensure_pics(data) -> tuple:
     return got, moved
 
 
+# ------------------------------------------------------------------ your own cards
+CARD_SECTION = {"cast": "Characters", "outfits": "Outfits", "places": "Locations", "props": "Props"}
+
+
+def _card_folder(kind: str, name: str) -> str:
+    """<library>/<Section>/<Name>, the name made safe for a folder (accents and other alphabets stay)."""
+    from .lc_library import root
+
+    if kind not in CARD_SECTION:
+        raise ValueError("unknown card")
+    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", str(name or ""))
+    safe = re.sub(r"\s+", " ", safe).strip(" .")[:80].strip(" .")
+    if not safe:
+        raise ValueError("Give the card a name first.")
+    if safe.lower() == PACK_DIR.lower() or safe.startswith("_") or re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", safe):
+        raise ValueError(f"'{safe}' can't be a folder name. Give the card another name.")
+    return os.path.join(root(), CARD_SECTION[kind], safe)
+
+
+def _is_file_slot(v) -> bool:
+    return isinstance(v, dict) and bool(v.get("filename"))
+
+
+def _refmod_for_library(name: str, folder: str) -> str:
+    """The RefMod file a project uses, named so any story can use it: the original when it is still the same file, else a
+    copy in the character's Library folder."""
+    import filecmp
+
+    from .lc_h3_project_files import _put, ledger
+    from .lc_h3_refmod import refmod_path
+    from .lc_h3_segment import project_dir
+    from .lc_library import root
+
+    src = refmod_path(name)
+    if not src:
+        raise ValueError(f"The card's RefMod file is gone: {name.rsplit('/', 1)[-1]}")
+    _top, project, rel = name.split("/", 2)
+    was = str(ledger(project_dir(project)).get(rel, {}).get("from") or "").partition(":")[2]
+    here = refmod_path(was) if was else ""
+    if here and filecmp.cmp(src, here, shallow=False):
+        return was
+    got = _put(os.path.dirname(folder), os.path.basename(folder), os.path.splitext(os.path.basename(src))[0], src)
+    return os.path.relpath(os.path.join(os.path.dirname(folder), got), root()).replace("\\", "/")
+
+
+def save_card(kind: str, card: dict, replace: bool = False) -> dict:
+    """The card's words, pictures and voice in one folder. No file there is ever overwritten: a new picture gets the
+    next number, so a story using the old one keeps it. Only card.json is renewed."""
+    import filecmp
+    import shutil
+
+    from .lc_h3_story import _pic_abs
+    from .lc_library import NAME, ensure
+
+    folder = _card_folder(kind, (card or {}).get("name"))
+    if os.path.isfile(os.path.join(folder, "card.json")) and not replace:
+        return {"exists": True, "name": os.path.basename(folder)}
+    slots = [(k, v) for k, v in card.items() if _is_file_slot(v)]
+    slots += [(f"{k}_{n}", x) for k, v in card.items() if isinstance(v, list) for n, x in enumerate(v, 1) if _is_file_slot(x)]
+    files = {}
+    rm = str(card.get("refmod") or "").replace("\\", "/")
+    for key, v in slots:  # every file is checked before anything is written
+        src = _pic_abs(v)
+        if not src or not os.path.isfile(src):
+            raise ValueError(f"The card's {key.replace('_', ' ')} file is gone: {v.get('filename')}")
+        files[key] = src
+    ensure()
+    for key in ("refmod", "outfit_refmod"):  # a project's own copy: a Library card can't depend on a project
+        v = str(card.get(key) or "").replace("\\", "/")
+        if kind in ("cast", "outfits") and v.startswith("LC_H3/"):
+            card = {**card, key: _refmod_for_library(v, folder)}
+    os.makedirs(folder, exist_ok=True)
+    sub = "/".join([NAME, CARD_SECTION[kind], os.path.basename(folder)])
+
+    def put(key, v):
+        src, ext = files[key], os.path.splitext(files[key])[1].lower()
+        k = 1
+        while True:
+            name = f"{key}{'' if k == 1 else f'_{k}'}{ext}"
+            dest = os.path.join(folder, name)
+            if not os.path.exists(dest):
+                shutil.copyfile(src, dest)
+                break
+            if os.path.samefile(src, dest) or filecmp.cmp(src, dest, shallow=False):
+                break
+            k += 1
+        return {**v, "type": "input", "subfolder": sub, "filename": name}
+
+    out = {}
+    for k, v in card.items():
+        if k in ("id", "prev") or (k == "who" and kind != "cast" and v != "*"):  # prev: the ↶ pictures of that story; * = anyone travels
+            continue
+        if _is_file_slot(v):
+            v = put(k, v)
+        elif isinstance(v, list):
+            v = [put(f"{k}_{n}", x) if _is_file_slot(x) else x for n, x in enumerate(v, 1)]
+        out[k] = v
+    tmp = os.path.join(folder, "card.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"kind": kind, "card": out}, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, os.path.join(folder, "card.json"))
+    return {"folder": sub, "name": os.path.basename(folder), "files": len(files)}
+
+
+def list_cards(kind: str) -> list:
+    from .lc_library import NAME, root
+
+    if kind not in CARD_SECTION:
+        return []
+    base, out = os.path.join(root(), CARD_SECTION[kind]), []
+    for n in sorted(os.listdir(base), key=str.lower) if os.path.isdir(base) else []:
+        try:
+            with open(os.path.join(base, n, "card.json"), encoding="utf-8") as f:
+                j = json.load(f)
+            card = j["card"]
+            if j.get("kind") != kind or not isinstance(card, dict):
+                continue
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        sub, gone = "/".join([NAME, CARD_SECTION[kind], n]), []
+
+        def here(v, n=n, sub=sub, gone=gone):  # its files are the ones next to card.json, wherever the folder came from
+            f = os.path.basename(str(v["filename"]))
+            if os.path.isfile(os.path.join(base, n, f)):
+                return {**v, "type": "input", "subfolder": sub, "filename": f}
+            gone.append(f)
+            return None
+
+        card = {k: here(v) if _is_file_slot(v) else [y for y in (here(x) if _is_file_slot(x) else x for x in v) if y is not None] if isinstance(v, list) else v
+                for k, v in card.items()}
+        out.append({"folder": n, "card": card, "missing": gone})
+    return out
+
+
 try:
     import asyncio
 
@@ -164,6 +300,19 @@ try:
             data = await request.json()
             pic, item = await asyncio.get_running_loop().run_in_executor(None, fetch, str(data.get("stem") or ""))
             return web.json_response({"pic": pic, "item": item})
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
+    @PromptServer.instance.routes.get("/lc_h3/library/cards")
+    async def _cards(request):
+        return web.json_response({"cards": list_cards(request.query.get("kind", ""))})
+
+    @PromptServer.instance.routes.post("/lc_h3/library/save_card")
+    async def _save_card(request):
+        try:
+            d = await request.json()
+            r = await asyncio.get_running_loop().run_in_executor(None, save_card, str(d.get("kind") or ""), d.get("card") or {}, bool(d.get("replace")))
+            return web.json_response(r)
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
 

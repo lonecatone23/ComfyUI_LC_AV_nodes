@@ -7,6 +7,7 @@ NOT use this: its downloads stay on a click, since people rename files and use t
 
 from __future__ import annotations
 
+import http.client
 import os
 import urllib.request
 
@@ -65,12 +66,16 @@ def download(url, dest, label, size_hint="", cancel=True, announce=True):
         if total and got != total:
             raise IOError(f"download cut short ({_mb(got)} of {_mb(total)})")
         os.replace(part, dest)
-    except BaseException:
+    except BaseException as exc:
         try:
             if os.path.exists(part):
                 os.remove(part)
         except OSError:
             pass
+        if isinstance(exc, (OSError, http.client.HTTPException)):  # offline, a dead link, cut short, a full disk
+            raise RuntimeError(f"Could not download {label}: {getattr(exc, 'reason', None) or exc}\n"
+                               f"Try again, or get it in your browser: {url}\n"
+                               f"and save it as: {dest}") from exc
         raise
     print(f"[LC] {label} downloaded.")
     return dest

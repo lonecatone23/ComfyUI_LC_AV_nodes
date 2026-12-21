@@ -634,6 +634,9 @@
       },
       "prompt_format": {
         "tooltip": "sections: H3가 학습한 레이아웃(description / soundscape / non_diegetic_music: N/A, 대사는 <d>[English] ... </d>, 그리고 기억용 참조 블록). plain: 스타일 + 동작 문장."
+      },
+      "fixed_seed": {
+        "tooltip": "0 = 샷마다, 다시 할 때마다 새로운 무작위 시드. 다른 숫자: 모든 샷이 그 시드를 쓰고, 다시 해도 같습니다. 한 가지만 바꿔 비교할 때 쓰세요. 테이크의 시드는 Make의 info에 나옵니다."
       }
     },
     "outputs": {
@@ -658,7 +661,7 @@
         "tooltip": "이미지 모델의 VAE: 빈 latent를 여기에 맞춰 만듭니다."
       },
       "kind": {
-        "tooltip": "cast card: look으로 만드는 정면 얼굴 사진, 단색 회색 배경. cast card + outfit: 얼굴 사진과 의상을 입은 전신(카드의 outfit notes 기준)을 한 번에 만들어 cast card의 두 칸을 모두 채웁니다. cast outfit: 👗 의상 사진만. outfit: 보이지 않는 마네킹에 입힌 갈아입을 옷, 단색 회색 배경. place: 사람 없는 방. 360 panorama: 방 전체를 한 바퀴(2:1), 🌐 칸용. prop: 물건만, 단색 회색 배경."
+        "tooltip": "cast card: look으로 만드는 인물, 흰 탱크톱을 입은 허리 위 사진, 단색 회색 배경. cast card + outfit: 얼굴 사진과 의상을 입은 전신(카드의 outfit notes 기준)을 한 번에 만들어 cast card의 두 칸을 모두 채웁니다. cast outfit: 👗 의상 사진만. outfit: 보이지 않는 마네킹에 입힌 갈아입을 옷, 단색 회색 배경. place: 사람 없는 방. 360 panorama: 방 전체를 한 바퀴(2:1), 🌐 칸용. prop: 물건만, 단색 회색 배경."
       },
       "name": {
         "tooltip": "캐스트, 의상, 장소, 소품 카드. 빈칸 = 첫 번째 카드."
@@ -2098,6 +2101,119 @@
       },
       "images": {
         "tooltip": "영상 프레임. 비워 두면 프롬프트만으로 소리를 만듭니다."
+      }
+    }
+  },
+  "LCH3Project": {
+    "description": "워크플로 전체가 저장할 프로젝트를 골라요: 목록에서 고르거나 ➕ new project. output/LC_H3를 최신순으로 보여줘요.",
+    "inputs": {
+      "project": {
+        "tooltip": "Showrunner 프로젝트, 최신순. 하나 고르면 모든 것이 그 폴더에 저장돼요. ➕ new project는 아래 이름으로 새로 만들어요. 📂 No project: 워크플로가 혼자 돌고 output/LC_H3/_No project에 저장해요."
+      },
+      "new_name": {
+        "tooltip": "➕ new project일 때만: 새 프로젝트 이름. 이미 있는 프로젝트 이름이면 그걸 열어요."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "프로젝트 이름, 모든 📁 project 입력용 (RefMod Maker, Load Video, Project Path ...)."
+      }
+    }
+  },
+  "LCH3ProjectPath": {
+    "description": "Showrunner Suite 워크플로가 저장하는 곳: output/LC_H3/<project>/ 안에, 프로젝트 이름으로. Story 보드와 같은 폴더 규칙이라 특수 문자도 같은 폴더에 들어가요.",
+    "inputs": {
+      "project": {
+        "tooltip": "Showrunner 프로젝트 이름 (📁 project 칸)."
+      },
+      "folder": {
+        "tooltip": "프로젝트 안의 폴더 (voices, lines, cast/Anika ...). 비우면 = 프로젝트 폴더 자체, 영화 옆."
+      },
+      "name": {
+        "tooltip": "프로젝트 이름 뒤에 붙어요: final -> <project>_final_00001. 비우면 = 프로젝트 이름만."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "저장 노드의 filename_prefix에 연결하세요."
+      },
+      "1": {
+        "tooltip": "폴더 표기대로의 프로젝트 이름."
+      },
+      "2": {
+        "tooltip": "폴더만 (LC_H3/<project>/<folder>), 폴더 노드용."
+      }
+    }
+  },
+  "LCH3ProjectMovie": {
+    "description": "프로젝트 폴더에서 마무리할 영화를 골라요: Make의 초안, 또는 SR Redo로 만든 더 새 다시 만들기. 완성본(<project>_final)은 절대 고르지 않아요.",
+    "inputs": {
+      "project": {
+        "tooltip": "Showrunner 프로젝트 이름."
+      },
+      "draft": {
+        "tooltip": "LC H3 Make의 영상: Make가 먼저 돌아서, 이게 보기 전에 새 초안이 폴더에 있어요."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "가장 새 영화: 초안, 또는 더 새 다시 만들기."
+      }
+    }
+  },
+  "LCH3ProjectSettings": {
+    "description": "이번 실행에 쓴 것(모델, 텍스트 인코더, VAE, LoRA, 샘플러, 스케줄러, 스텝 ...)을 프로젝트 폴더에 적어요: settings/<workflow>.json과 settings/history.jsonl. 기록하고 보여주기만 해요.",
+    "inputs": {
+      "project": {
+        "tooltip": "Showrunner 프로젝트 이름 (📁 project 칸). 비우면 = 저장하지 않고 목록만 보여줘요."
+      },
+      "workflow": {
+        "tooltip": "어떤 워크플로인지 (showrunner, redo, voice, refmod ...). 각각 자기 설정 파일을 가져요."
+      },
+      "save": {
+        "tooltip": "every run: 파일은 항상 최신 실행 (SR Showrunner). first run only: 한 번만 쓰고 절대 바꾸지 않아요 (SR RefMod Maker). never: 아무것도 쓰지 않고, 이 워크플로를 Showrunner 실행과 비교해요 (SR Redo, SR Voice Studio)."
+      },
+      "after": {
+        "tooltip": "선택: 아무 출력이나 여기에 연결하면 그 노드가 돈 다음에 저장해요."
+      },
+      "metadata": {
+        "tooltip": "LC Save Metadata의 metadata: 프롬프트, 시드, 스텝, cfg, 샘플러, 스케줄러, 크기와 모델. 사진에 저장되는 것과 똑같아요."
+      },
+      "optimizer": {
+        "tooltip": "LC Model Optimizer의 요약: 실제로 불러온 파일 (★ Recommended 확정)과 쓴 가속."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "이번 실행에 쓴 모델과 설정 목록."
+      }
+    }
+  },
+  "LCH3StorySuite": {
+    "description": "Showrunner Suite용 LC H3 Story. 프로젝트는 LC H3 Project 📁에서 와요: 거기서 고르면 그 스토리가 여기에 불러와져요. 보드는 output/LC_H3/<project>/에 알아서 저장되고, 폴더에 스토리가 쓰는 모든 것의 사본이 있어서 폴더가 곧 프로젝트 전체예요. 예전 Story 노드의 프로젝트는 처음 열 때 변환돼요 (예전 story.json은 story_before_suite.json으로 남아요).",
+    "inputs": {
+      "story": {
+        "tooltip": "캐스트, 장소, 샷의 JSON. 노드에서 채우세요."
+      },
+      "max_shot_seconds": {
+        "tooltip": "이 컴퓨터가 한 번에 렌더하는 가장 긴 샷. 더 긴 샷은 여러 부분으로 나눠 앞부분에서 이어서 만들어요."
+      },
+      "project": {
+        "tooltip": "LC H3 Project 📁에서. 거기서 프로젝트를 고르면 그 스토리가 여기에 불러와져요. ➕ new project는 빈 보드로 시작해요."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "LC H3 Make용: 샷마다 한 세그먼트."
+      },
+      "1": {
+        "tooltip": "캐스트와 장소 사진, 목소리, 녹음한 대사. LC H3 Make의 refs용."
+      },
+      "2": {
+        "tooltip": "프로젝트 폴더 이름."
+      },
+      "3": {
+        "tooltip": "고칠 것. 다 괜찮으면 비어 있어요."
       }
     }
   }

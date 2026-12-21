@@ -2,6 +2,8 @@
 
 Make a short movie with MiniMax H3: you write the story on one node, give every person and place a picture, and press **Run**. Showrunner renders the shots one after another and joins them into one movie with sound and dialogue.
 
+> 💡 **Using the Showrunner Suite** (SR RefMod Maker, SR Voice Studio, SR Showrunner, SR Redo)? Start with the **[Suite Guide](SUITE_GUIDE.md)**. This guide is written for the single workflow **MMH3 Showrunner V4.1**, but the board and its buttons are the same in **LC H3 Story (Suite)**. The one difference: the Suite has no project bar (name, 📂, 💾, 📦 Export / 📥 Import). The project is picked in **📁 Project**, saves by itself, and the folder is the archive.
+
 This guide walks through the whole workflow, button by button. For how to *word* things (looks, outfits, actions, lines), see the [Prompting Guide](PROMPTING_GUIDE.md).
 
 ![The whole workflow](images/01_overview.jpg)

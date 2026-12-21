@@ -86,6 +86,8 @@ _load("lc_h3_refs")
 _load("lc_h3_refmod")
 _load("lc_h3_audio_sync")
 _load("lc_h3_story")
+_load("lc_h3_project_files")  # a project's own copies of everything it uses (routes, no node)
+_load("lc_h3_project_settings")  # what a run used, written into the project folder
 _load("lc_h3_story_cards")
 _load("lc_h3_cutout")  # cast and prop cards on plain grey (a route, no node)
 _load("lc_h3_library")  # ready-made card pictures (routes, no node)

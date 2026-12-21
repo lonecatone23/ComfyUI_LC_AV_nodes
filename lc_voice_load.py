@@ -33,7 +33,7 @@ def _choices():
 def _path(name):
     from .lc_dialogue import _find_voice
 
-    p = _find_voice(os.path.splitext(name)[0]) or _find_voice(name)
+    p = _find_voice(name)  # the exact file first: input/Haley.mp3 is not models/voices/Haley.wav
     if p:
         return p
     import folder_paths
@@ -45,7 +45,7 @@ def _path(name):
             return None
     except ValueError:  # another drive
         return None
-    return cand if os.path.isfile(cand) else None
+    return cand if os.path.isfile(cand) else _find_voice(os.path.splitext(name)[0])  # saved with another file type
 
 
 def stem(name):
@@ -98,6 +98,15 @@ class LCLoadVoice:
     @classmethod
     def VALIDATE_INPUTS(cls, **kw):
         return True  # files come and go in models/voices and input; checked when the node runs
+
+    @classmethod
+    def IS_CHANGED(cls, audio="", **kw):  # a voice saved again under the same name is read again
+        try:
+            p = _path(audio or kw.get("file", ""))
+            st = os.stat(p)
+            return f"{p}|{st.st_mtime_ns}|{st.st_size}"
+        except (OSError, TypeError, ValueError):
+            return ""
 
     def load(self, voice_name="", audio="", max_seconds=20.0, voices=None, **_old):
         from .lc_dialogue import _load_audio

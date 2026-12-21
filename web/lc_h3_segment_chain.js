@@ -5,10 +5,12 @@
  * Stop (or an error) ends the chain: the segment queued ahead is taken back out, nothing carries on.
  * Only shot jobs count: a ✨ card picture queued (or failing, or stopped) mid-movie leaves the chain alone, and the
  * queue-ahead goes through the LC queue lock, so it can't pick up a card's half-switched graph (lc_h3_queue.js).
+ * Make can sit in a subgraph, and the movie's tab doesn't have to stay in front: with another workflow on screen the
+ * next segment is a copy of the one that just ran.
  */
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { withQueueLock, submitChecked, makesShots, pendingShotIds, isShotJob } from "./lc_h3_queue.js";
+import { withQueueLock, submitChecked, submitCopy, runningShotJob, projectsOf, everyNode, makesShots, pendingShotIds, isShotJob } from "./lc_h3_queue.js";
 
 let ahead = null; // prompt id of the segment queued ahead of time
 let lastMade = 0; // the segment the chain saved last: the same one twice means index isn't moving, so stop
@@ -21,11 +23,29 @@ function toast(detail, severity = "info") {
   } catch (_e) {}
 }
 
-function chainNodes() {
-  return (app.graph?._nodes || []).filter(
-    (n) => (n.type === "LCH3Segment" || n.type === "LCH3Make") && n.mode === 0 && n.widgets?.find((w) => w.name === "make")?.value === "all remaining"
-  );
+const makers = () => everyNode(true).filter((n) => (n.type === "LCH3Segment" || n.type === "LCH3Make") && n.mode === 0);
+const chainNodes = () => makers().filter((n) => n.widgets?.find((w) => w.name === "make")?.value === "all remaining");
+
+/** Is the workflow on screen the one that makes this project? By the Story's project name when there is one (two tabs can
+ * hold copies of the same workflow), else by the workflow's id. Muted nodes count: Make switched off in the movie's own
+ * workflow means stop, not "another tab". */
+function onScreen(job, project) {
+  const here = everyNode();
+  const names = here.filter((n) => n.type === "LCH3Story" || n.type === "LCH3StorySuite").map((n) => {
+    try {
+      return String(JSON.parse(n.widgets?.find((w) => w.name === "story")?.value || "{}").project || "untitled").trim();
+    } catch (_e) {
+      return "";
+    }
+  });
+  if (names.length && projectsOf(job?.[2]).length) return names.includes(String(project || "").trim());
+  const id = job?.[3]?.extra_pnginfo?.workflow?.id;
+  if (id && app.graph?.id) return id === app.graph.id;
+  return here.some((n) => n.type === "LCH3Segment" || n.type === "LCH3Make");
 }
+
+const AWAY = "The movie's workflow isn't the tab on screen: its next shots use the workflow as it was when this one started.";
+let saidAway = false; // once per movie, not once per shot
 
 const pendingIds = pendingShotIds; // waiting shot jobs only: a card picture in the queue doesn't hold the chain up
 
@@ -55,12 +75,14 @@ async function takeBack() {
 api.addEventListener("lc_h3_join_failed", (e) => {
   const s = e.detail || {};
   try {
-    app.extensionManager?.toast?.add({ severity: "error", summary: `LC H3: ${s.project || "movie"} not joined`, detail: s.message || "" });
+    app.extensionManager?.toast?.add({ severity: s.title ? "warn" : "error", summary: s.title || `LC H3: ${s.project || "movie"} not joined`,
+      detail: s.message || "", ...(s.life ? { life: s.life } : {}) });
   } catch (_e) {}
 });
 
 api.addEventListener("lc_h3_segment_saved", async (e) => {
   const s = e.detail || {};
+  const job = await runningShotJob(); // the save reports while its job is still running
   // ↻ on one shot (LC H3 Story): make its own parts, then stop. The shots after it stay as they are; the save joined
   // the movie again with the new take (user rule 2026-11-07: "If I hit redo on one segment, it does not keep going")
   const only = window.__lcH3Only;
@@ -69,7 +91,8 @@ api.addEventListener("lc_h3_segment_saved", async (e) => {
     if (only.rest.length) {
       const nxt = only.rest.shift();
       try {
-        await window.__lcH3RedoSegment?.(nxt);
+        if (job && !onScreen(job, s.project)) await withQueueLock(() => submitCopy(job, (i) => Object.assign(i, { make: "redo", index: nxt, redo_after: "just this segment" })));
+        else await window.__lcH3RedoSegment?.(nxt);
         toast(`Segment ${s.made} saved. Part ${nxt} of this shot is next.`);
       } catch (err) {
         window.__lcH3Only = null;
@@ -82,10 +105,16 @@ api.addEventListener("lc_h3_segment_saved", async (e) => {
     toast(`Segment ${s.made} remade and joined into the movie. Nothing after it was touched.`, "success");
     return;
   }
-  if (!chainNodes().length) return;
+  const away = !!job && !onScreen(job, s.project);
+  const wasAll = !!job && Object.values(job[2] || {}).some((n) => makesShots({ n }) && n.inputs?.make === "all remaining");
+  if (away ? !wasAll : !chainNodes().length) {
+    if (!away && wasAll && s.left) toast(`The chain stopped at segment ${s.made}: ${makers().length ? "make isn't set to all remaining any more" : "Make is switched off in the workflow"}.`, "warn");
+    return;
+  }
   const waiting = await pendingIds();
   if (!s.left) {
     lastMade = 0;
+    saidAway = false;
     window.__lcH3ChainNext = false;
     if (!waiting.length) toast(`All segments of ${s.project} are made and joined into the finished movie.`, "success");
     return;
@@ -106,6 +135,12 @@ api.addEventListener("lc_h3_segment_saved", async (e) => {
     // all remaining ignores index: this is always the next one not made yet
     ahead = await withQueueLock(async () => {
       if ((await pendingIds()).length) return null; // a redo got in while we waited for the lock
+      if (job && !onScreen(job, s.project)) { // asked again: the tab can change while we wait
+        const id = await submitCopy(job);
+        if (!saidAway) toast(AWAY);
+        saidAway = true;
+        return id;
+      }
       return submitChecked((out) => (makesShots(out) ? null : "The next segment wasn't queued: Make is switched off in the workflow."));
     });
     if (ahead) toast(`Segment ${s.made} saved. Segment ${s.next} is next (${s.left} left). Stop ends the chain.`);
@@ -133,6 +168,7 @@ for (const ev of ["execution_interrupted", "execution_error"]) {
     const had = !!ahead;
     await takeBack();
     lastMade = 0;
+    saidAway = false;
     window.__lcH3Only = null; // a stopped ↻ leaves nothing behind for the next run
     if (had && ev === "execution_interrupted") toast("Stopped. The next segment was taken back out of the queue. Run again to carry on.");
   });

@@ -1,0 +1,2218 @@
+{
+  "LCAvPipeOut": {
+    "description": "Desempacota o vídeo, o áudio e as configurações de um AV pipe.",
+    "inputs": {
+      "pipe": {
+        "tooltip": "LC_PIPE do LC123 ou LC MiniMax H3 Pipe / V2. Sobrepõe prompts/seed/steps/tamanho. Não é saída."
+      },
+      "av_pipe": {
+        "tooltip": "LC_AV_PIPE a desempacotar."
+      }
+    }
+  },
+  "LCAvPipeEdit": {
+    "description": "Empacota seu vídeo, áudio e as configurações num fio só, ou muda só o que você conectar num existente. Aceita também um pipe LC ou pipe H3 de entrada.",
+    "inputs": {
+      "pipe": {
+        "tooltip": "LC_PIPE do LC123 ou LC MiniMax H3 Pipe / V2. Copia só prompts/seed/steps/tamanho. Nunca grava de volta."
+      },
+      "av_pipe": {
+        "tooltip": "LC_AV_PIPE existente para editar direto. Sem ligação = monta a partir dos sockets (in)."
+      },
+      "video": {
+        "tooltip": "Vídeo"
+      },
+      "audio": {
+        "tooltip": "Áudio"
+      },
+      "frame_rate": {
+        "tooltip": "frame_rate"
+      },
+      "duration": {
+        "tooltip": "duration"
+      },
+      "sample_rate": {
+        "tooltip": "sample_rate"
+      },
+      "width": {
+        "tooltip": "Largura"
+      },
+      "height": {
+        "tooltip": "Altura"
+      },
+      "frame_count": {
+        "tooltip": "frame_count"
+      },
+      "positive_prompt": {
+        "tooltip": "Prompt positivo"
+      },
+      "negative_prompt": {
+        "tooltip": "Prompt negativo"
+      },
+      "seed": {
+        "tooltip": "Seed"
+      },
+      "total_steps": {
+        "tooltip": "total_steps"
+      },
+      "sampler_name": {
+        "tooltip": "sampler_name"
+      },
+      "models": {
+        "tooltip": "Modelos"
+      },
+      "latent": {
+        "tooltip": "Latent"
+      },
+      "part": {
+        "tooltip": "part"
+      }
+    }
+  },
+  "LCPipeToAvPipe": {
+    "description": "Transforma um LC pipe ou H3 pipe num AV pipe. Só as configurações em comum passam (sem modelos, imagem ou latent).",
+    "inputs": {
+      "pipe": {
+        "tooltip": "LC_PIPE do LC123 ou LC MiniMax H3 Pipe / V2. Copia prompts, seed, steps, sampler, tamanho."
+      }
+    }
+  },
+  "LCCreateVideo": {
+    "description": "Cria um LC_AV_PIPE a partir de um batch de imagens. Não codifica arquivo: ligue o LC Save Video para isso.",
+    "inputs": {
+      "images": {
+        "tooltip": "Batch de frames [B,H,W,C]. A ordem é a ordem de reprodução."
+      },
+      "frame_rate": {
+        "tooltip": "Taxa de reprodução. duration = frame_count / frame_rate."
+      },
+      "audio": {
+        "tooltip": "Trilha sonora opcional. Guardada no LC_AV_PIPE; o Save Video faz o mux quando possível."
+      },
+      "pipe": {
+        "tooltip": "LC_AV_PIPE, LC_PIPE ou LC MiniMax H3 Pipe / V2. Pipes que não são AV só contribuem prompts/seed/steps/tamanho."
+      }
+    }
+  },
+  "LCSaveVideo": {
+    "description": "Salva vídeo com opções no estilo do Video Combine (taxa de quadros, loop, formato, pingpong, crf, pix_fmt, áudio). Sem AnimateDiff, VAE, latent, gif nem webp.",
+    "inputs": {
+      "frame_rate": {
+        "tooltip": "fps de reprodução. 0 = usa o fps do AV pipe ou 24. Não é um padrão do AnimateDiff."
+      },
+      "loop_count": {
+        "tooltip": "Repetições completas extras depois da primeira (0 = toca uma vez)."
+      },
+      "filename_prefix": {
+        "tooltip": "Nome base dentro do output do Comfy. Subpasta/nome é permitido."
+      },
+      "format": {
+        "tooltip": "Só video/* no estilo VHS. Sem gif/webp, sem VAE/latent."
+      },
+      "pix_fmt": {
+        "tooltip": "O VHS usa yuv420p10le com h265. yuv420p é o padrão compatível."
+      },
+      "crf": {
+        "tooltip": "Mesmo sentido do crf do VHS Video Combine."
+      },
+      "save_metadata": {
+        "tooltip": "Prompt + tags do workflow (com seus links do CivitAI) e o comentário de configurações dentro do vídeo."
+      },
+      "civitai_lookup": {
+        "tooltip": "Acha as páginas do CivitAI dos modelos e LoRAs que você usou para o vídeo linká-los (o CivitAI não lê hashes de um vídeo). Envia o hash de cada arquivo para civitai.com uma vez; as respostas ficam em cache. Precisa do pack LC123."
+      },
+      "pingpong": {
+        "tooltip": "Adiciona os frames invertidos (sem as pontas) para um loop limpo."
+      },
+      "save_output": {
+        "tooltip": "True = pasta output do Comfy. False = pasta temp."
+      },
+      "prune_outputs": {
+        "tooltip": "Nunca escreve PNGs de quadros intermediários/utilitários nem GIFs de prévia. Só o arquivo de vídeo é salvo. Arquivos brutos de codificação ficam numa pasta temporária apagada depois do ffmpeg."
+      },
+      "images": {
+        "tooltip": "Batch de frames. Usado se o av_pipe não tiver vídeo."
+      },
+      "audio": {
+        "tooltip": "Trilha opcional. Substitui o áudio do av_pipe."
+      },
+      "av_pipe": {
+        "tooltip": "LC_AV_PIPE com video/audio/fps."
+      },
+      "metadata": {
+        "tooltip": "Save Metadata do LC123 ou LC Save Video Metadata (LC_SAVE_META)."
+      },
+      "relay": {
+        "tooltip": "A saída relay do LC Relay VSR Upscale: o vídeo ampliado é salvo alguns quadros por vez, então nunca fica na RAM. Usado sempre que chega. Com o Relay em bypass, images é salvo no lugar. pingpong e loop_count não se aplicam a ele."
+      },
+      "video": {
+        "tooltip": "Um VIDEO do Comfy (Load Video, Create Video...). Os frames, o som e o fps dele são usados quando images, audio ou frame_rate (0) ficam vazios."
+      }
+    }
+  },
+  "LCSaveVideoMetadata": {
+    "description": "O mesmo dicionário de metadados do LC123 Save Metadata (tipo LC_SAVE_META). Conecte no LC Save Image ou no LC Save Video. O pipe aceita LC_PIPE, LC MiniMax H3 Pipe / V2, ou LC_AV_PIPE (av_pipe).",
+    "inputs": {
+      "pipe": {
+        "tooltip": "LC_PIPE do LC123 ou MiniMax H3 Pipe / V2. Só prompts/seed/steps/tamanho."
+      },
+      "av_pipe": {
+        "tooltip": "LC_AV_PIPE. Os widgets substituem os dois pipes."
+      },
+      "target": {
+        "tooltip": "auto = inclui extras de vídeo quando fps/duração existem. O mesmo dict de metadados funciona no LC Save Image e no LC Save Video."
+      },
+      "positive": {
+        "tooltip": "Substitui o prompt positivo do pipe."
+      },
+      "negative": {
+        "tooltip": "Substitui o prompt negativo do pipe."
+      },
+      "seed_value": {
+        "tooltip": "Seed. -1 = usa a seed do pipe se houver. INT simples, sem control-after-generate."
+      },
+      "steps": {
+        "tooltip": "0 = usa os steps do pipe."
+      },
+      "sampler": {
+        "tooltip": "Vazio = usa o sampler_name do pipe."
+      },
+      "scheduler": {
+        "tooltip": "Vazio = usa o scheduler do pipe."
+      },
+      "cfg": {
+        "tooltip": "0 = usa o cfg_1 do pipe."
+      },
+      "width": {
+        "tooltip": "0 = usa o width do pipe."
+      },
+      "height": {
+        "tooltip": "0 = usa o height do pipe."
+      },
+      "denoise": {
+        "tooltip": "0 = usa o denoise do pipe."
+      },
+      "models": {
+        "tooltip": "Nomes de modelo. Um campo, separados por vírgula. Não é um segundo widget."
+      },
+      "civitai_air": {
+        "tooltip": "AIR do CivitAI ou URL do modelo, vários separados por vírgula (ex.: a página do seu workflow). Preencha para linkar seu workflow/modelo no CivitAI. Imagens e vídeos ainda aparecem como gerador externo."
+      },
+      "extra_params": {
+        "tooltip": "Somado à linha de parâmetros."
+      }
+    }
+  },
+  "LCLoadVideo": {
+    "description": "Carrega um arquivo de vídeo: todos os frames no tamanho próprio, o som e o frame rate. Arraste as duas alças para ficar só com uma parte; os frames de início e fim aparecem embaixo da barra, e só essa parte é lida. fit_to_model entrega no frame rate e na duração que o MiniMax H3, o Wan 2.2 ou o LTX aceitam. selection mark envia o vídeo inteiro e só marca a parte (para o LC H3 Redo). Cancelar funciona enquanto carrega.",
+    "inputs": {
+      "path": {
+        "tooltip": "Um arquivo de vídeo: caminho completo, ou um caminho dentro da pasta output ou input do ComfyUI. Ligue o video do LC H3 Make aqui."
+      },
+      "audio_only": {
+        "tooltip": "Ligado: só o som da parte que você manteve, para tirar uma voz de um vídeo. Economiza muita RAM. A saída images manda um quadro parado."
+      },
+      "start_time": {
+        "tooltip": "Onde o corte começa, em segundos. Arraste a alça da esquerda na barra, ou digite."
+      },
+      "end_time": {
+        "tooltip": "Onde o corte termina, em segundos. 0 = o fim do vídeo. Arraste a alça da direita na barra, ou digite."
+      },
+      "fit_to_model": {
+        "tooltip": "O modelo para o qual o clipe é. Ele sai na taxa de quadros desse modelo, na duração aceita mais próxima, com o som cortado para combinar. Conecte frame_count na duração do modelo. Original = a taxa de quadros do próprio arquivo."
+      },
+      "selection": {
+        "tooltip": "cut: só a parte entre as alças sai. mark: o vídeo inteiro sai e as alças só marcam uma parte, enviada como start_time / end_time (o LC H3 Redo usa como a parte a refazer)."
+      },
+      "project": {
+        "tooltip": "Um nome de projeto do Showrunner. Com o caminho vazio, abre o filme mais novo do projeto (o rascunho, ou o seu redo mais recente). Digite um caminho para usar outro arquivo."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Todo frame, no tamanho do próprio arquivo."
+      },
+      "1": {
+        "tooltip": "O som (silêncio do tamanho do vídeo quando o arquivo não tem som)."
+      },
+      "2": {
+        "tooltip": "A taxa dos frames: a do próprio arquivo, ou a do modelo com fit_to_model ligado."
+      },
+      "3": {
+        "tooltip": "Quantos frames saem (com audio_only ligado: quantos o corte tem)."
+      },
+      "4": {
+        "tooltip": "Quanto dura o corte, em segundos."
+      },
+      "5": {
+        "tooltip": "A taxa de quadros do próprio arquivo, com fit_to_model ligado também."
+      },
+      "6": {
+        "tooltip": "Onde as alças começam, em segundos do arquivo."
+      },
+      "7": {
+        "tooltip": "Onde as alças terminam, em segundos do arquivo."
+      }
+    }
+  },
+  "LCPreviewVideo": {
+    "description": "Toca um vídeo no nó: um arquivo, ou um batch de quadros com o som. Nada é salvo na sua pasta output (os quadros são codificados num arquivo temporário).",
+    "inputs": {
+      "fps": {
+        "tooltip": "Taxa de quadros para um batch de frames. Um arquivo toca na própria taxa."
+      },
+      "images": {
+        "tooltip": "Um batch de frames para tocar."
+      },
+      "audio": {
+        "tooltip": "Som para tocar com os frames."
+      },
+      "path": {
+        "tooltip": "Ou um arquivo de vídeo para tocar (o vídeo do LC H3 Make, por exemplo)."
+      }
+    }
+  },
+  "LCTinyVAELoader": {
+    "description": "Carrega o taeh3 (o VAE minúsculo do MiniMax H3 para prévias ao vivo) de models/vae ou models/vae_approx. Arquivo faltando ou errado: baixa o certo primeiro, com um aviso.",
+    "inputs": {
+      "vae_name": {
+        "tooltip": "taeh3, o VAE minúsculo do MiniMax H3 para prévias ao vivo. Procura em models/vae e models/vae_approx; faltando = baixa para vae_approx (cerca de 23 MB). Um arquivo errado com o mesmo nome é mantido como .wrong e substituído."
+      }
+    }
+  },
+  "LCFinalFrame": {
+    "description": "Último frame de um batch de IMAGE. Mesmo contrato do FinalFrameSelector.",
+    "inputs": {
+      "images": {
+        "tooltip": "Batch de frames. O último frame é retornado."
+      }
+    }
+  },
+  "LCLoadAudio": {
+    "description": "Carrega áudio de input/ do Comfy. start_time e end_time cortam o arquivo (end_time 0 = EOF). A duração de saída é o tamanho do corte em segundos (FLOAT). preview / pause toca só esse corte; arraste as alças da linha do tempo depois da primeira prévia.",
+    "inputs": {
+      "audio": {
+        "tooltip": "Arquivo em input/ do Comfy, mais o que o LC Save Audio fez (output/audio, marcado [output]: a transcrição vem junto), e as vozes de teste do pack (voices/...). Use o botão Load audio para enviar. A lista mostra áudio e os contêineres de vídeo comuns."
+      },
+      "start_time": {
+        "tooltip": "Início do corte em segundos. A prévia e a saída AUDIO começam aqui. Arraste a alça esquerda da linha do tempo depois de uma prévia, para a duração do arquivo ser conhecida."
+      },
+      "end_time": {
+        "tooltip": "Fim do corte em segundos. 0 = toca até o fim do arquivo. A prévia para aqui; a duração de saída é fim menos início. Arraste a alça direita da linha do tempo."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O áudio (o corte, quando start / end estão definidos)."
+      },
+      "1": {
+        "tooltip": "A duração do corte em segundos."
+      },
+      "2": {
+        "tooltip": "A transcrição que o LC Save Audio salvou ao lado do clipe (.txt, senão .srt), só as falas dentro do corte. Vazio quando não há nenhuma: rode o LC Transcribe no lugar."
+      },
+      "3": {
+        "tooltip": "O tom de cada fala do .cues.json que o LC Save Audio salvou ao lado do clipe (as deixas do LC H3 Dialogue). Conecte nos timings do LC H3 Line Cuts ou no LC Sound Pipe. Vazio quando não há nenhum."
+      }
+    }
+  },
+  "LCAudioDuration": {
+    "description": "Duração a partir do AUDIO. Igual ao Audio Duration: seconds_int / seconds_float e minutes_int / minutes_float.",
+    "inputs": {
+      "audio": {
+        "tooltip": "AUDIO do Comfy {waveform, sample_rate}."
+      }
+    }
+  },
+  "LCAudioCrop": {
+    "description": "Corta o AUDIO de start_time a end_time (MM:SS). Rode uma vez e todo o áudio de entrada aparece como forma de onda: arraste as alças até a parte que você quer, preview / pause toca só essa parte, rode de novo para mantê-la (só este nó roda de novo).",
+    "inputs": {
+      "start_time": {
+        "tooltip": "MM:SS (ou H:MM:SS). Início do trecho mantido."
+      },
+      "end_time": {
+        "tooltip": "MM:SS (ou H:MM:SS). Fim do trecho mantido."
+      }
+    }
+  },
+  "LCAudioChannel": {
+    "description": "Separa o estéreo em L/R. Mono é duplicado nas duas saídas.",
+    "inputs": {
+      "audio": {
+        "tooltip": "AUDIO de entrada."
+      }
+    }
+  },
+  "LCAudioSeparate": {
+    "description": "Divisão em quatro stems do Hybrid Demucs: Bass, Drums, Other, Vocals. Mesmo layout dos nós AudioSeparation comuns. O modelo (320 MB) é baixado no primeiro uso. Chunk length/overlap trocam VRAM por emendas.",
+    "inputs": {
+      "audio": {
+        "tooltip": "Mix completo. Divide em quatro stems do Hybrid Demucs: Bass, Drums, Other, Vocals. Mono é duplicado para estéreo antes. O modelo (320 MB) é baixado no primeiro uso. Use o LC Audio Channel se só quer L/R."
+      },
+      "chunk_fade_shape": {
+        "tooltip": "Forma do crossfade entre chunks sobrepostos. Linear é o mais seguro. half_sine é mais suave. logarithmic / exponential mudam quão rápido o próximo chunk assume na emenda."
+      },
+      "chunk_length": {
+        "tooltip": "Segundos mandados ao Demucs por vez. Mais longo = menos emendas, mais VRAM. 8–12 s é um bom padrão em 16 GB; baixe para 4–6 se der OOM."
+      },
+      "chunk_overlap": {
+        "tooltip": "Fração de cada pedaço que se sobrepõe ao próximo (0.1 = 10%). Mais alto esconde cliques nas emendas; 0 é o mais rápido e pode clicar nas junções."
+      }
+    }
+  },
+  "LCAudioEqualizer3Band": {
+    "description": "EQ de 3 bandas: low shelf, médio com pico, high shelf. Bandas em 0 dB são puladas.",
+    "inputs": {
+      "audio": {
+        "tooltip": "AUDIO do Comfy para equalizar. Estéreo é processado por canal. Bandas em 0 dB são puladas para não colorir o sinal."
+      },
+      "low_gain_dB": {
+        "tooltip": "Ganho do low-shelf em dB. Positivo reforça o grave abaixo de low_freq; negativo corta. 0 pula esta banda."
+      },
+      "low_freq": {
+        "tooltip": "Frequência do low-shelf em Hz (típico 60–150). Tudo abaixo disto é reforçado ou cortado por low_gain_dB."
+      },
+      "mid_gain_dB": {
+        "tooltip": "Ganho do médio em dB em volta de mid_freq. Use cortes pequenos para tirar o som de caixa; 0 pula esta banda."
+      },
+      "mid_freq": {
+        "tooltip": "Centro do pico dos médios em Hz (corpo da voz ~800–1500, presença ~2–4 kHz)."
+      },
+      "mid_q": {
+        "tooltip": "Largura do pico dos médios. 0.7 é largo; Q mais alto é um corte/reforço mais estreito. Só usado quando mid_gain_dB não é 0."
+      },
+      "high_gain_dB": {
+        "tooltip": "Ganho do high-shelf em dB. Positivo adiciona ar acima de high_freq; negativo abafa o chiado. 0 pula esta banda."
+      },
+      "high_freq": {
+        "tooltip": "Frequência do high-shelf em Hz (típico 4–8 kHz). Tudo acima disto segue high_gain_dB."
+      }
+    }
+  },
+  "LCAudioVolume": {
+    "description": "Slider de volume para AUDIO. Faz soft-clip depois do ganho.",
+    "inputs": {
+      "volume": {
+        "tooltip": "Ganho linear. 0 = mudo, 1 = sem mudança, 2 = +6 dB."
+      }
+    }
+  },
+  "LCAudioSplit": {
+    "description": "Separa uma trilha sonora em fala, efeitos sonoros e música. As três somadas voltam a dar a entrada, então o LC Audio Mix consegue reconstruí-la com cada parte no seu próprio nível, ou com uma parte trocada por uma nova (uma fala de TTS, Foley novo). Treinado em fala em inglês; canto tende a cair na música.",
+    "inputs": {
+      "audio": {
+        "tooltip": "Uma trilha: o áudio de um clipe H3, uma cena de filme, etc."
+      },
+      "model": {
+        "tooltip": "TIGER é a separação mais limpa. BSRNN é mais rápido na CPU. Os dois são minúsculos (5-20 MB) e baixam no primeiro uso."
+      },
+      "keep_stereo": {
+        "tooltip": "Off: separa a mixagem mono (do jeito que o modelo foi treinado, mais rápido). On: separa cada canal sozinho e mantém o estéreo (leva o dobro)."
+      }
+    }
+  },
+  "LCAudioMix": {
+    "description": "Junta fala, efeitos sonoros, música e duas faixas extras: um nível e um tempo de início para cada, ducking opcional da música sob a fala, e um limiter para nunca clipar. Combina com o LC Audio Split.",
+    "inputs": {
+      "speech_db": {
+        "tooltip": "Nível da fala em dB. 0 = como está, -6 = metade do volume, -60 = mudo."
+      },
+      "speech_start": {
+        "tooltip": "Segundos na mistura em que a fala começa."
+      },
+      "sfx_db": {
+        "tooltip": "Nível dos efeitos (sfx) em dB. 0 = como está, -6 = metade do volume, -60 = mudo."
+      },
+      "sfx_start": {
+        "tooltip": "Segundos na mistura em que os efeitos (sfx) começam."
+      },
+      "music_db": {
+        "tooltip": "Nível da música em dB. 0 = como está, -6 = metade do volume, -60 = mudo."
+      },
+      "music_start": {
+        "tooltip": "Segundos na mistura em que a música começa."
+      },
+      "track_4_db": {
+        "tooltip": "Nível do track_4 em dB. 0 = como está, -6 = metade do volume, -60 = mudo."
+      },
+      "track_4_start": {
+        "tooltip": "Segundos na mistura em que o track_4 começa."
+      },
+      "track_5_db": {
+        "tooltip": "Nível do track_5 em dB. 0 = como está, -6 = metade do volume, -60 = mudo."
+      },
+      "track_5_start": {
+        "tooltip": "Segundos na mistura em que o track_5 começa."
+      },
+      "duck_music": {
+        "tooltip": "Abaixa a música enquanto alguém fala (dB). 0 = off. -6 a -12 deixa as falas claras sobre a trilha. Precisa de uma faixa de fala."
+      },
+      "length": {
+        "tooltip": "Quanto dura a mistura. 'seconds' usa a caixa abaixo."
+      },
+      "seconds": {
+        "tooltip": "Duração quando length = seconds."
+      },
+      "match_loudness": {
+        "tooltip": "Leva toda faixa à mesma loudness (LUFS) antes do nível em dB, então 0 dB em tudo = igualmente alto. Use quando vozes de engines diferentes ou Foley chegam em níveis diferentes."
+      },
+      "target_lufs": {
+        "tooltip": "Volume da mixagem final. 0 = off. -14 YouTube e streaming, -16 web e podcasts, -23 broadcast."
+      },
+      "peak_db": {
+        "tooltip": "O pico máximo do mix. Sem target: abaixa o mix inteiro quando a soma passaria do limite. Com um target: um limiter pega só os momentos altos para o target se manter."
+      },
+      "speech": {
+        "tooltip": "speech (qualquer duração, taxa ou canais)"
+      },
+      "sfx": {
+        "tooltip": "sfx (qualquer duração, taxa ou canais)"
+      },
+      "music": {
+        "tooltip": "music (qualquer duração, taxa ou canais)"
+      },
+      "track_4": {
+        "tooltip": "track_4 (qualquer duração, taxa ou canais)"
+      },
+      "track_5": {
+        "tooltip": "track_5 (qualquer duração, taxa ou canais)"
+      },
+      "music_fade_in": {
+        "tooltip": "Segundos que a música leva para entrar, a partir de onde começa. 0 = sem fade."
+      },
+      "music_fade_out": {
+        "tooltip": "Segundos que a música leva para sumir no fim da mixagem. 0 = sem fade."
+      }
+    }
+  },
+  "LCFoley": {
+    "description": "Faz efeitos sonoros sincronizados com um vídeo, ou só a partir de um prompt (MMAudio, 44.1 kHz). Nada para instalar: os arquivos do modelo baixam para models/mmaudio no primeiro uso. Com menos de uns 7.5 GB de VRAM livre ele carrega um modelo por vez (uns 3 GB), mesmo resultado. Os pesos do MMAudio são CC BY-NC 4.0 (não comercial).",
+    "inputs": {
+      "prompt": {
+        "tooltip": "Os sons a fazer: o que produz eles, a sala, a superfície. Exemplo: soft footsteps on a wooden floor, cups clink."
+      },
+      "negative_prompt": {
+        "tooltip": "Sons a deixar de fora."
+      },
+      "fps": {
+        "tooltip": "Taxa de quadros dos frames conectados, para o som alinhar com eles."
+      },
+      "duration": {
+        "tooltip": "Segundos de som. 0 = a duração dos frames. Defina quando não houver frames conectados. O MMAudio foi treinado com clipes de 8 s."
+      },
+      "steps": {
+        "tooltip": "Passos de amostragem. 25 é o padrão do MMAudio."
+      },
+      "cfg": {
+        "tooltip": "Quão de perto o som segue o prompt e a imagem."
+      },
+      "model": {
+        "tooltip": "Modelo do MMAudio em models/mmaudio. O modelo grande 44k v2 baixa no primeiro uso junto com os auxiliares (uns 5.6 GB no total)."
+      },
+      "images": {
+        "tooltip": "Os frames do vídeo. Deixe vazio para fazer o som só a partir do prompt."
+      }
+    }
+  },
+  "LCIndexTTSEngine": {
+    "description": "Fala IndexTTS-2 para o LC Dialogue: clona cada falante a partir de um clipe curto e mistura as 8 emoções dele (happy, angry, sad, afraid, disgusted, melancholic, surprised, calm) por fala. Embutido: o modelo (uns 8 GB com os ajudantes) baixa para models/IndexTTS-2 no primeiro uso.",
+    "inputs": {
+      "model": {
+        "tooltip": "O IndexTTS-2 é o que testamos: ele mantém a voz clonada como a mesma pessoa mesmo com emoção."
+      },
+      "emotion_alpha": {
+        "tooltip": "Quanto da mistura de emoções aparece. Abaixe se misturas fortes começarem a embolar as palavras."
+      },
+      "temperature": {
+        "tooltip": "0.8 é a configuração do próprio modelo. Mais alto = leituras mais variadas, mais erros."
+      },
+      "low_vram": {
+        "tooltip": "Tira partes do modelo da GPU entre os passos."
+      }
+    }
+  },
+  "LCDialogue": {
+    "description": "Fala um roteiro: uma voz por personagem (models/voices/<name>.wav), uma mistura de emoções por fala, e um take por fala (ou emoção mudando no meio da fala com takes = split at tags). transcript = quem diz o quê, quando; timings = o mesmo em JSON.",
+    "inputs": {
+      "engine": {
+        "tooltip": "Um motor de fala (LC IndexTTS Engine)."
+      },
+      "script": {
+        "tooltip": "Fala [Speaker|emotion:weight,...]. [Haley|bitter] usa a emoção salva 'Haley bitter' (LC Emotion Editor) quando existe, senão 'bitter'. Uma tag de emoção dentro de uma fala muda o sentimento dali em diante quando takes = split at tags. [pause:600ms] adiciona uma pausa. Linhas começando com # são puladas."
+      },
+      "default_voice": {
+        "tooltip": "Voz para falas sem [Speaker], e para falantes sem clipe em models/voices."
+      },
+      "gap": {
+        "tooltip": "Silêncio entre falas (segundos)."
+      },
+      "seed": {
+        "tooltip": "Cada pedaço usa seed + seu número, então uma fala pode ser refeita sozinha."
+      },
+      "even_lines": {
+        "tooltip": "Leva toda fala à mesma loudness antes de juntar, para uma fala gritada não ficar duas vezes mais alta que uma triste. Termine com o LC Audio Leveler para o nível final."
+      },
+      "voices": {
+        "tooltip": "O elenco do LC Load Voice: todas as vozes num fio só, cada uma com o nome do roteiro. Tem prioridade sobre um arquivo de mesmo nome em models/voices."
+      },
+      "takes": {
+        "tooltip": "one per line: cada linha é uma gravação, com a primeira emoção da linha. Sentimento mais claro, e sem emendas para o MiniMax H3 Audio Sync pular em cima. Um [pause] dentro da linha vira um '...' falado. split at tags: uma tag de emoção ou pausa dentro de uma linha começa uma nova gravação, para o sentimento poder mudar no meio da fala."
+      }
+    }
+  },
+  "LCAudioLeveler": {
+    "description": "Compressor + alvo de volume (LUFS) + limitador de pico para vozes e mixagens finais.",
+    "inputs": {
+      "preset": {
+        "tooltip": "Configurações do compressor. Custom usa os sliders abaixo."
+      },
+      "target_lufs": {
+        "tooltip": "-16 para vídeo e posts em redes sociais, -14 para plataformas de música, -23 para broadcast."
+      },
+      "peak_db": {
+        "tooltip": "O teto do limiter."
+      },
+      "threshold_db": {
+        "tooltip": "Só Custom. Tudo que for mais alto é comprimido."
+      },
+      "ratio": {
+        "tooltip": "Só Custom. 2-4 para vozes; 10+ funciona como um limiter."
+      },
+      "attack_ms": {
+        "tooltip": "Só Custom. Mais curto pega o início das palavras."
+      },
+      "release_ms": {
+        "tooltip": "Só Custom. Mais longo soa mais suave."
+      }
+    }
+  },
+  "LCTranscribe": {
+    "description": "O que foi dito, e quando: uma transcrição com tempos (falas, legendas ou frases de prompt com tempo do H3) mais o tempo de cada palavra.",
+    "inputs": {
+      "model": {
+        "tooltip": "Baixa para models/stt no primeiro uso. whisper-small (970 MB) é rápido; large-v3-turbo (1.6 GB) é mais preciso. Outras pastas do Whisper em models/stt também aparecem aqui."
+      },
+      "language": {
+        "tooltip": "Código de duas letras, ou vazio para detectar."
+      },
+      "format": {
+        "tooltip": "lines: 0:01.20 - 0:03.40  texto. srt: legendas. H3 prompt: frases 'At 1.2 seconds they say, \"...\"' para colar num prompt com tempos."
+      },
+      "device": {
+        "tooltip": "auto = a GPU quando houver uma."
+      }
+    }
+  },
+  "LCVoiceDesign": {
+    "description": "Cria uma voz (Maya1) a partir das palavras com que a Maya foi treinada, num take que passa por sentimentos, e salva como personagem para o LC Dialogue.",
+    "inputs": {
+      "voice_name": {
+        "tooltip": "O nome de quem fala para o LC Dialogue. Conecte voice_name e audio no LC Save Audio para guardar como models/voices/<name>.wav, ou no LC Load Voice só para esta rodada."
+      },
+      "preset": {
+        "tooltip": "Uma voz testada. Ela substitui os menus abaixo; Custom usa eles.\nF_American_20yo: tom agudo, suave, enérgica, alta intensidade, rápida\nF_British_30yo: tom normal, calorosa, alegre, média intensidade, conversacional\nF_Indian_40yo: tom normal, suave, curiosa, média intensidade, conversacional\nF_Australian_50yo: tom grave, rouca, calma, baixa intensidade, lenta\nM_American_20yo: tom normal, suave, enérgico, alta intensidade, rápido\nM_British_30yo: tom grave, caloroso, alegre, média intensidade, conversacional\nM_MiddleEastern_40yo: tom grave, áspero, bravo, média intensidade, conversacional\nM_American_50yo: tom grave, rouco, calmo, baixa intensidade, lento"
+      },
+      "sex": {
+        "tooltip": "Voz feminina ou masculina."
+      },
+      "age": {
+        "tooltip": "Quantos anos a pessoa parece ter pela voz."
+      },
+      "accent": {
+        "tooltip": "De onde a pessoa parece ser."
+      },
+      "pitch": {
+        "tooltip": "Quão grave ou agudo a voz fica."
+      },
+      "timbre": {
+        "tooltip": "A textura da voz. Smooth e warm são limpas; gravelly e raspy são ásperas."
+      },
+      "tone": {
+        "tooltip": "Quão animada a pessoa é. Energetic dá mais variação para clonar; calm dá uma voz chapada."
+      },
+      "intensity": {
+        "tooltip": "Quão forte os sentimentos aparecem."
+      },
+      "pacing": {
+        "tooltip": "Quão rápido a pessoa fala."
+      },
+      "script": {
+        "tooltip": "O que a voz lê. Cada roteiro passa por sentimentos num take só, então todo clone da voz ganha essa variação. Custom lê a caixa abaixo: coloque uma tag de sentimento a cada uma ou duas frases, ou a voz sai sem vida."
+      },
+      "sample_text": {
+        "tooltip": "O que a voz lê, num take só. Passe por sentimentos com as tags da Maya (<laugh> <sigh> <angry> <whisper> <gasp> <excited> <cry> <giggle> <chuckle>): tudo clonado desta voz herda essa variação. Cerca de 30 segundos."
+      },
+      "seed": {
+        "tooltip": "Cada seed é uma pessoa diferente para a mesma descrição."
+      },
+      "check": {
+        "tooltip": "Escuta cada take (Whisper, models/stt). Quando a Maya lê a descrição em voz alta ou balbucia, ele tenta a próxima seed (até 4 takes). A linha info diz qual seed passou."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "A voz criada."
+      },
+      "1": {
+        "tooltip": "O take, o seed que passou e a descrição."
+      },
+      "2": {
+        "tooltip": "O nome: ligue junto com o áudio no LC Save Audio (para guardar) ou no LC Load Voice (para esta rodada)."
+      }
+    }
+  },
+  "LCEmotionMix": {
+    "description": "Monta um sentimento (pad de valência / excitação mais emoções nomeadas) e toca numa voz de teste. Save emotion guarda pelo nome como um asset: 'bitter' funciona para todo mundo no LC Dialogue, 'Haley bitter' só para a Haley. Emoções salvas e prontas aparecem como botões roxos: clique num para carregar.",
+    "inputs": {
+      "engine": {
+        "tooltip": "LC IndexTTS Engine."
+      },
+      "voices": {
+        "tooltip": "Uma voz de teste do LC Load Voice, só para ouvir o sentimento. A emoção salva não tem nada desta voz. Com várias no fio, a última fala."
+      },
+      "voice_name": {
+        "tooltip": "O nome com que save emotion guarda. 'bitter' funciona para todos ([Alice|bitter], [Bob|bitter]); 'Haley bitter' é da própria Haley e ganha para ela."
+      },
+      "mix": {
+        "tooltip": "Emoções nomeadas com pesos: happy, angry, sad, afraid, disgusted, melancholic, surprised, calm. Clique num nome abaixo do pad para adicionar. Os pesos são partes: o IndexTTS-2 segura a mistura inteira em 0.8 ou menos."
+      },
+      "valence": {
+        "tooltip": "Desagradável (-1) a agradável (+1). Arraste no pad."
+      },
+      "arousal": {
+        "tooltip": "Calmo (-1) a enérgico (+1). Arraste no pad."
+      },
+      "line": {
+        "tooltip": "O que a voz de teste diz, para ouvir o sentimento."
+      },
+      "seed": {
+        "tooltip": "Cada seed é um take diferente do mesmo sentimento."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "A fala neutra, uma pausa curta, depois com o sentimento: para ouvir o que a mistura faz."
+      },
+      "1": {
+        "tooltip": "A mistura como script tag: [Haley|sad:0.5,angry:0.3]."
+      }
+    }
+  },
+  "LCVoiceMatch": {
+    "description": "Quão parecidas duas vozes são (1.0 = a mesma voz), medido por um speaker encoder. Confere um clone com o clipe dele.",
+    "inputs": {
+      "engine": {
+        "tooltip": "LC IndexTTS Engine: o modelo de locutor dele (CAM++) faz a escuta."
+      },
+      "reference": {
+        "tooltip": "A voz com que deve soar (seu clipe)."
+      },
+      "audio": {
+        "tooltip": "O que saiu (um clone, uma fala de diálogo...)."
+      }
+    }
+  },
+  "LCLoadVoice": {
+    "description": "Carrega um clipe de voz e dá um nome para o roteiro (o nome do arquivo, a menos que você digite um). Encadeie vários para um elenco inteiro num fio só até o LC Dialogue.",
+    "inputs": {
+      "voice_name": {
+        "tooltip": "O nome de quem fala, como o roteiro escreve: [Haley] usa esta voz. Escolher um arquivo preenche com o nome do arquivo; digite por cima para renomear. Vazio = o nome do arquivo."
+      },
+      "audio": {
+        "tooltip": "Um clipe de voz: suas vozes prontas em models/voices e arquivos na pasta input. Upload traz um arquivo de qualquer lugar (ele vai para a pasta input). De 10 a 20 s de uma pessoa falando clona melhor."
+      },
+      "max_seconds": {
+        "tooltip": "Clipes mais longos são cortados nisto. Passando de uns 30 s o motor de voz se complica."
+      },
+      "voices": {
+        "tooltip": "O elenco até agora, de outro LC Load Voice. Esta voz é adicionada a ele (uma voz com o mesmo nome é substituída)."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O elenco: ligue nas voices do LC Dialogue (ou no próximo LC Load Voice)."
+      },
+      "1": {
+        "tooltip": "O clipe desta voz (cortado em max_seconds)."
+      },
+      "2": {
+        "tooltip": "O nome desta voz: ligue junto com o áudio no LC Save Audio para guardar a voz em models/voices."
+      }
+    }
+  },
+  "LCSaveAudio": {
+    "description": "Salva áudio como FLAC, WAV, MP3 ou Opus com o workflow dentro, mais a transcrição como .txt / .srt e as deixas do LC H3 Dialogue como .cues.json.",
+    "inputs": {
+      "filename_prefix": {
+        "tooltip": "Pasta/nome dentro de output. %date:yyyy-MM-dd% funciona."
+      },
+      "format": {
+        "tooltip": "flac: sem perda e pequeno. wav: 24-bit para editores. mp3 / opus: para compartilhar."
+      },
+      "quality": {
+        "tooltip": "Só mp3 e opus. 192k é mais que suficiente para fala."
+      },
+      "save_output": {
+        "tooltip": "Desligado: só prévia, nada guardado."
+      },
+      "embed_workflow": {
+        "tooltip": "Põe o workflow no arquivo (flac / mp3 / opus): arraste para o ComfyUI para carregar."
+      },
+      "transcript_file": {
+        "tooltip": "Salva a transcrição ao lado do áudio quando uma está plugada. srt = legendas para editores de vídeo."
+      },
+      "transcript": {
+        "tooltip": "A transcrição do LC Dialogue ou do LC Transcribe."
+      },
+      "voice_name": {
+        "tooltip": "Do LC Voice Shaper: também salva o som como models/voices/<name>.wav, um personagem para o LC Dialogue (substitui um com esse nome). Vazio = não salvo como voz."
+      },
+      "cues": {
+        "tooltip": "As deixas do LC H3 Dialogue: salvas ao lado do som como .cues.json, então o tom de cada fala vem junto quando o LC Load Audio carrega (lip sync)."
+      }
+    }
+  },
+  "LCVoiceShape": {
+    "description": "Pitch, tamanho da voz, vivacidade, velocidade, calor, suavidade e ar para a fala: engrosse a voz de um homem, suavize e levante a de uma mulher, deixe uma voz mais jovem ou mais velha. A saída é mono.",
+    "inputs": {
+      "audio": {
+        "tooltip": "Fala. Separe música e efeitos antes (LC Audio Split)."
+      },
+      "voice_name": {
+        "tooltip": "O nome de quem fala para o LC Dialogue. Conecte voice_name no LC Save Audio: ele salva a voz como models/voices/<name>.wav (substitui uma com esse nome)."
+      },
+      "preset": {
+        "tooltip": "Um ponto de partida. Escolher um define os sliders que ele usa; Custom usa os sliders."
+      },
+      "pitch": {
+        "tooltip": "Semitons. -3 a -6 engrossa um homem para barítono / baixo, +2 a +4 levanta uma voz. Passando de 6 começa a soar processado."
+      },
+      "voice_size": {
+        "tooltip": "O tamanho da pessoa: abaixo de 1 = peito e garganta maiores (mais grave, mais cheia), acima de 1 = menor (mais leve, mais jovem). De 0.9 a 1.1 soa natural. Combine com pitch: pitch mais grave + menor que 1."
+      },
+      "liveliness": {
+        "tooltip": "Quanto o tom varia: 0 = robô monótono, 1 = como falado, 1.5 = mais expressivo."
+      },
+      "speed": {
+        "tooltip": "Velocidade da fala sem mudar o tom. 0.9 = um pouco mais devagar."
+      },
+      "tremble": {
+        "tooltip": "O tremor de uma voz idosa. 0.3 a 0.5 para velhice, 1 é um tremor de medo."
+      },
+      "breathiness": {
+        "tooltip": "Ar na voz. Sutil abaixo de 0.6, claro em 1.0. Vozes graves precisam de mais."
+      },
+      "warmth_db": {
+        "tooltip": "Graves em volta de 200 Hz: + é mais cheio e quente, - é mais fino."
+      },
+      "softness_db": {
+        "tooltip": "Abaixa o brilho áspero de 3-5 kHz: + é mais suave e gentil."
+      },
+      "air_db": {
+        "tooltip": "Agudos acima de 6 kHz: + é mais brilhante e nítido, - é mais abafado."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "A voz moldada."
+      },
+      "1": {
+        "tooltip": "O que foi mudado."
+      },
+      "2": {
+        "tooltip": "O nome para salvar: ligue no voice_name do LC Save Audio."
+      }
+    }
+  },
+  "LCH3VoiceDesign": {
+    "description": "Cria uma voz com o MiniMax H3: sexo, idade, idioma, sotaque, textura e o tom da fala. A imagem é descartada; o som é a voz. Um clipe de voz opcional mantém a mesma pessoa em outro idioma ou sotaque.",
+    "inputs": {
+      "voice_name": {
+        "tooltip": "O nome do falante. Ligue no voice_name do LC Save Audio para guardar a voz em models/voices para o LC Load Voice."
+      },
+      "age": {
+        "tooltip": "A idade aparece na textura da voz, não só no tom. De 10 a 80, todas soaram fiéis à idade nos testes."
+      },
+      "language": {
+        "tooltip": "Escreve a fala neste idioma. Todos os 15 testados com sotaque nativo."
+      },
+      "accent": {
+        "tooltip": "native = o sotaque do próprio idioma. Qualquer outro sotaque num idioma diferente dá alguém com esse sotaque (um americano falando japonês)."
+      },
+      "texture": {
+        "tooltip": "O som da própria voz."
+      },
+      "line": {
+        "tooltip": "O que eles dizem, escrito na língua escolhida. Uns 5 s de fala cabem num take de 124 frames; falas longas precisam de mais frames."
+      },
+      "tone": {
+        "tooltip": "Como a fala é entregue. Sempre em inglês, qualquer que seja o idioma. É aqui que mora a emoção: 'starts quiet and shaky, then shouts the last word'."
+      },
+      "details": {
+        "tooltip": "Qualquer outra coisa sobre a pessoa: 'a tired night-shift nurse', 'a cheerful radio host'."
+      },
+      "voice_clip": {
+        "tooltip": "Uma voz para manter (uma voz salva do LC Load Audio). A mesma pessoa fala a nova fala. Ligue o mesmo clipe no ref_audio_0 do MiniMax H3 Reference to Video. Idioma, sotaque e entrega seguem as configurações; idade e tom ficam com o clipe (o LC Voice Shaper mexe neles)."
+      },
+      "script": {
+        "tooltip": "Um roteiro pronto para montar uma voz: uma take de 13 s que passa por vários sentimentos, para a voz salva ter alcance. Escolher um mostra a fala e o tom dele nas caixas; editar qualquer uma das caixas volta para Custom. Custom traz de volta sua própria fala e tom. A fala segue a configuração de idioma."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O prompt do H3."
+      },
+      "1": {
+        "tooltip": "Código de duas letras para a checagem do LC Transcribe."
+      },
+      "2": {
+        "tooltip": "O nome do locutor."
+      },
+      "3": {
+        "tooltip": "Quem foi pedido ao H3, em palavras simples."
+      },
+      "4": {
+        "tooltip": "Frames do take (24 fps): 313 (13 s) para um roteiro pronto, 5 a 15 s para uma fala sua. Ligue no length do nó de render."
+      }
+    }
+  },
+  "LCH3Dialogue": {
+    "description": "Uma cena falada a partir de um roteiro, um take do MiniMax H3 por fala com a voz salva de cada personagem, juntados em ordem. Conecte um modelo LC Vision para transformar tags curtas de tom em falas de interpretação e limpar as palavras para a fala.",
+    "inputs": {
+      "model": {
+        "tooltip": "O modelo MiniMax H3 (FL2VA), com o LoRA turbo e o sigma shift se você usa. Os takes são renderizados em 512 x 512: só o som é mantido."
+      },
+      "clip": {
+        "tooltip": "O text encoder do H3 (Qwen3-VL)."
+      },
+      "video_vae": {
+        "tooltip": "O VAE de vídeo do H3."
+      },
+      "audio_vae": {
+        "tooltip": "O VAE de áudio do H3."
+      },
+      "voices": {
+        "tooltip": "O elenco do LC Load Voice 🎙️ (encadeie um por falante). O nome de um falante no roteiro tem que bater com um voice_name aqui."
+      },
+      "script": {
+        "tooltip": "Uma linha cada: [Name|tone] palavras. [pause:1.5] (ou [pause:400ms]) numa linha própria ou dentro de uma fala adiciona silêncio ali. O tom é como soa, não o que a pessoa faz: 'a quick laugh, then bright and flirty on Me' é melhor que 'cheeky, wiping the bar'. Falas longas demais para uma take (uns 15 s) são divididas no fim das frases."
+      },
+      "seed": {
+        "tooltip": "A fala n usa seed + n - 1. Uma fala alterada é feita de novo, as outras voltam da memória. Mude a seed para refazer todas as falas."
+      },
+      "steps": {
+        "tooltip": "8 com a LoRA turbo."
+      },
+      "vision": {
+        "tooltip": "LC Vision Loader 🔭: permite que fix_tones e fix_text funcionem. Uma resposta curta por cena. Sem ligação: o roteiro é usado como escrito."
+      },
+      "fix_tones": {
+        "tooltip": "Requer o LC Vision. Transforma cada tag curta de tom numa fala de interpretação só de voz (como a voz se move, em quais palavras ela pesa). Claramente mais viva nos testes. Ações do corpo são descartadas."
+      },
+      "fix_text": {
+        "tooltip": "Requer o LC Vision. Corrige a ortografia no idioma de cada fala, escreve números e símbolos por extenso como falados, remove indicações de cena e emoji. Nunca traduz nem reescreve; palavras de preenchimento e idiomas misturados ficam."
+      },
+      "room": {
+        "tooltip": "O que se ouve em volta deles: room tone, um copo sendo pousado, chuva na janela. Nunca nomeie vozes ou fala aqui: faz o H3 inventar palavras."
+      },
+      "gap": {
+        "tooltip": "Silêncio entre as falas, em segundos. Um [pause:1.5] no roteiro toma o lugar dele ali."
+      },
+      "lead": {
+        "tooltip": "Só para a folha de deixas: segundos de imagem antes da voz começar no take. Trave a voz ali, sem nada depois: o H3 preenche o resto do take."
+      },
+      "tail": {
+        "tooltip": "Só cue sheet: segundos de imagem depois que a voz termina. Os shots nunca ficam abaixo de 3 s."
+      },
+      "level": {
+        "tooltip": "Leva toda fala ao mesmo volume (level_lufs), com um limitador de pico. Takes do H3 podem cair 5 a 6 dB de diferença."
+      },
+      "level_lufs": {
+        "tooltip": "-16 para vídeo online. -23 para TV."
+      },
+      "room_fill": {
+        "tooltip": "Preenche os vazios e pausas com room tone tirado dos takes, para o ambiente não cair em silêncio total entre as falas. Só a cena: os clipes ficam como estão."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "A cena: toda fala em ordem com os intervalos e pausas, mono. Um arquivo."
+      },
+      "1": {
+        "tooltip": "Cada take separado, aparado, em ordem (uma lista: o próximo nó roda uma vez por clipe, p. ex. o LC Save Audio salva cue_001, cue_002 ...)."
+      },
+      "2": {
+        "tooltip": "O roteiro como foi feito (depois de fix_tones / fix_text). Cole de volta em script para manter ou editar."
+      },
+      "3": {
+        "tooltip": "Uma linha por take com o tempo: 0:01.20 - 0:03.40  Nome: palavras. O formato de transcrição do LC Save Audio."
+      },
+      "4": {
+        "tooltip": "A folha de deixas (JSON): por take, quem fala, as palavras, o início e os segundos medidos, e o take de imagem que ele precisa (voice_at, shot_seconds, shot_frames), mais o total. Para montar uma linha do tempo em volta da fala real."
+      },
+      "5": {
+        "tooltip": "Por take: segundos falados, frames, seed, o que foi corrigido, quais takes vieram da memória."
+      },
+      "6": {
+        "tooltip": "O prompt H3 exato com que cada take foi renderizado (a fala <d> do diálogo incluída), um bloco por take. Para conferir ou copiar para o seu próprio prompt H3."
+      }
+    }
+  },
+  "LCVoiceChanger": {
+    "description": "Mantém as palavras, o tempo e o sentimento de uma gravação e troca a voz por outra (ChatterBox VC). Dê a uma fala sem vida uma voz com variação, ou redouble uma atuação.",
+    "inputs": {
+      "audio": {
+        "tooltip": "A atuação: o que é dito, e como. Só fala (o LC Audio Split tira a música e os efeitos antes)."
+      },
+      "voice": {
+        "tooltip": "Com quem deve soar parecido: uma pessoa falando. Só os primeiros 10 s são usados, então comece o clipe numa fala clara. O audio do LC Load Voice funciona."
+      },
+      "passes": {
+        "tooltip": "Passa o resultado de novo, mais perto da voz alvo a cada vez. Passando de 3 começa a borrar."
+      },
+      "seed": {
+        "tooltip": "Cada passada usa seed + seu número."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "A mesma atuação na voz nova (24 kHz)."
+      },
+      "1": {
+        "tooltip": "O que foi feito."
+      }
+    }
+  },
+  "LCAudioTrim": {
+    "description": "Apara o silêncio do início e do fim, ou encurta toda pausa longa. Os cortes têm fade, sem cliques.",
+    "inputs": {
+      "mode": {
+        "tooltip": "start + end: apara só as pontas. every gap: também encurta pausas longas dentro do clipe."
+      },
+      "threshold_db": {
+        "tooltip": "Quanto abaixo do momento mais alto conta como silêncio. -45 serve para vozes limpas; -30 para salas barulhentas."
+      },
+      "pad_ms": {
+        "tooltip": "Silêncio mantido antes do primeiro som e depois do último, para respirações e finais de palavra sobreviverem."
+      },
+      "max_gap_s": {
+        "tooltip": "Só every gap. A pausa mais longa permitida dentro do clipe."
+      }
+    }
+  },
+  "LCAudioJoin": {
+    "description": "Junta até seis clipes com um intervalo ou crossfade. Solta onde cada clipe cai (JSON).",
+    "inputs": {
+      "audio_1": {
+        "tooltip": "Primeiro clipe. Define a taxa de amostragem e os canais do resultado."
+      },
+      "gap_s": {
+        "tooltip": "Silêncio entre clipes em segundos. Negativo = sobrepõe os clipes por esse tempo com um crossfade suave."
+      },
+      "audio_2": {
+        "tooltip": "Clipe 2. Deixe vazio para pular."
+      },
+      "audio_3": {
+        "tooltip": "Clipe 3. Deixe vazio para pular."
+      },
+      "audio_4": {
+        "tooltip": "Clipe 4. Deixe vazio para pular."
+      },
+      "audio_5": {
+        "tooltip": "Clipe 5. Deixe vazio para pular."
+      },
+      "audio_6": {
+        "tooltip": "Clipe 6. Deixe vazio para pular."
+      }
+    }
+  },
+  "LCAudioSpeed": {
+    "description": "Áudio mais rápido ou mais lento com o mesmo tom (0.5x a 2x).",
+    "inputs": {
+      "speed": {
+        "tooltip": "1 = sem mudança. 1.25 = 25% mais rápido (mais curto), 0.8 = mais lento (mais longo). O tom fica igual."
+      },
+      "quality": {
+        "tooltip": "speech: vozes mais suaves. music: batidas de bateria mais secas."
+      }
+    }
+  },
+  "LCVoiceClean": {
+    "description": "Redução de ruído, de-esser e gate suave para gravações de voz. Cada etapa tem a própria quantidade.",
+    "inputs": {
+      "noise_reduction": {
+        "tooltip": "Remove ruído constante (chiado, zumbido, ventilador, chuva). 0 = off, 0.5 = até -12 dB, 1 = até -25 dB. Alto demais soa aguado."
+      },
+      "deess": {
+        "tooltip": "Suaviza sons ásperos de S e SH. 0 = desligado. 0.3 é suave, 1 é forte."
+      },
+      "gate_threshold_db": {
+        "tooltip": "Gate: tudo mais baixo que isto (dBFS) entre as palavras é abaixado."
+      },
+      "gate_floor_db": {
+        "tooltip": "Quanto o gate abaixa os intervalos. 0 = gate off. -30 mantém um som ambiente natural."
+      }
+    }
+  },
+  "LCAudioSpace": {
+    "description": "Reverb de sala e sons de aparelho (telefone, rádio, walkie-talkie, megafone) para vozes secas.",
+    "inputs": {
+      "preset": {
+        "tooltip": "O lugar ou aparelho. Custom usa os sliders abaixo."
+      },
+      "keep_length": {
+        "tooltip": "On: mesma duração da entrada (mantém a sincronia do vídeo). Off: deixa o eco soar até o fim."
+      },
+      "decay_s": {
+        "tooltip": "Só Custom. Quanto tempo o eco soa (tamanho da sala)."
+      },
+      "wet": {
+        "tooltip": "Só Custom. Quanto eco em relação ao som seco."
+      },
+      "predelay_ms": {
+        "tooltip": "Só Custom. Intervalo antes de o eco começar. Maior parece uma sala maior."
+      },
+      "brightness": {
+        "tooltip": "Só Custom. Passa-baixa no eco em Hz. Baixo = salas macias, alto = azulejo e vidro."
+      }
+    }
+  },
+  "LCAudioBeats": {
+    "description": "Andamento, batidas e ataques de uma música, em segundos e números de frame de vídeo, mais um envelope de volume.",
+    "inputs": {
+      "fps": {
+        "tooltip": "A taxa de quadros do seu vídeo, para beat_frames e envelope."
+      },
+      "sensitivity": {
+        "tooltip": "Só ataques. Mais alto acha batidas mais leves também; mais baixo mantém só as fortes."
+      }
+    }
+  },
+  "LCAudioToMidi": {
+    "description": "Uma linha melódica para notas MIDI, salva como arquivo .mid. Um instrumento ou voz por vez.",
+    "inputs": {
+      "fmin": {
+        "tooltip": "Nota mais grave a procurar, como nota (C2, A3) ou Hz. C2 = 65 Hz, voz masculina grave e baixo."
+      },
+      "fmax": {
+        "tooltip": "Nota mais aguda a procurar. C6 = 1047 Hz, cobre vozes e a maioria das melodias principais."
+      },
+      "min_note_ms": {
+        "tooltip": "Bipes mais curtos são descartados. Aumente se aparecerem muitas notinhas."
+      },
+      "tempo": {
+        "tooltip": "Andamento gravado no arquivo .mid. As notas mantêm o tempo real de qualquer jeito; iguale à música para a grade alinhar na sua DAW."
+      },
+      "filename_prefix": {
+        "tooltip": "Pasta/nome dentro da pasta de saída."
+      }
+    }
+  },
+  "LCVaeDecode": {
+    "description": "Wrapper booleano: full = nodes.VAEDecode, tiled = nodes.VAEDecodeTiled.",
+    "inputs": {
+      "tiled": {
+        "tooltip": "Off = VAE Decode do core. On = VAE Decode (Tiled) do core."
+      }
+    }
+  },
+  "LCGetLatentSize": {
+    "description": "Largura e altura em pixels (o que Empty Latent / Resize / Save usam). batch e frames para latents de vídeo.",
+    "inputs": {
+      "vae": {
+        "tooltip": "Se ligado, o tamanho em pixels usa a compressão espacial deste VAE."
+      },
+      "compression": {
+        "tooltip": "Usado quando nenhum VAE está ligado. SD/SDXL/Flux/H3 costuma ser 8."
+      }
+    }
+  },
+  "LCH3Extend": {
+    "description": "Estende qualquer clipe com o MiniMax H3: o final dele é fixado no início de um clipe novo para o movimento e o som seguirem direto (a junção keep-rolling do Showrunner). Conecte positive + latent no seu sampler, depois no LC H3 Extend Join.",
+    "inputs": {
+      "images": {
+        "tooltip": "O clipe a estender, de qualquer modelo ou um vídeo real (LC Load Video, VAE Decode ou um LC H3 Extend Join)."
+      },
+      "clip": {
+        "tooltip": "Text encoder do MiniMax H3."
+      },
+      "vae": {
+        "tooltip": "VAE de vídeo do MiniMax H3."
+      },
+      "audio_vae": {
+        "tooltip": "VAE de áudio do MiniMax H3."
+      },
+      "prompt": {
+        "tooltip": "O que acontece a seguir, escrito como um take do Showrunner: quem faz o quê, \"At 1.5 seconds, she says \"...\"\", uma linha Camera:, uma linha Sound:. Deixe de fora o que já está no clipe: ele continua dos últimos quadros."
+      },
+      "seconds": {
+        "tooltip": "Quanto vídeo novo, depois da abertura herdada. 5 a 10 s segura melhor."
+      },
+      "seed": {
+        "tooltip": "Repassado ao seu sampler. Mude para outro take."
+      },
+      "overlap": {
+        "tooltip": "Quanto do final do clipe o H3 vê e continua. 39 quadros é o padrão do Showrunner. Mais longo = movimento mais suave, mais curto = mais espaço para algo novo."
+      },
+      "carry_on_line": {
+        "tooltip": "Adiciona uma linha dizendo ao H3 que a abertura é o momento anterior seguindo direto. Deixe ligado."
+      },
+      "color_match": {
+        "tooltip": "Puxa a cor dos frames herdados para a do início do clipe. Use 0.2 a 0.4 quando uma cadeia de extensões começar a desviar de cor."
+      },
+      "memory": {
+        "tooltip": "Um clipe curto do rosto (e da voz) cortado da fonte, para a pessoa continuar a mesma. auto: só quando o fim do clipe não mostra um rosto claro (a pessoa virou), porque numa continuação simples ele puxa a abertura para longe dos quadros carregados. always: sempre."
+      },
+      "max_resolution": {
+        "tooltip": "Maior resolução em que a parte nova é renderizada (lado maior). Clipes menores renderizam no próprio tamanho. O Join volta para o tamanho do clipe."
+      },
+      "audio": {
+        "tooltip": "O som do clipe. Sem ele o H3 faz o som do zero."
+      },
+      "fps": {
+        "tooltip": "A taxa de frames do clipe (o fps do LC Load Video). Sem ligação = 24. Outras taxas são convertidas para 24, a taxa do H3."
+      },
+      "latent": {
+        "tooltip": "Opcional: o latent H3 amostrado de onde o clipe foi decodificado. O final então é cortado direto do latent (a junção mais limpa) em vez de recodificar os quadros."
+      },
+      "line": {
+        "tooltip": "Opcional: uma fala gravada (Voice Studio, LC Save Audio) travada no som em speech_start. Cite as mesmas palavras no prompt."
+      },
+      "speech_start": {
+        "tooltip": "Segundos depois da abertura herdada em que a fala gravada começa."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Para o seu sampler."
+      },
+      "1": {
+        "tooltip": "O latent AV vazio do H3, com a fala gravada travada nele quando uma está ligada."
+      },
+      "2": {
+        "tooltip": "O seed, para o seu sampler."
+      },
+      "3": {
+        "tooltip": "Para o LC H3 Extend Join."
+      },
+      "4": {
+        "tooltip": "O que entrou."
+      },
+      "5": {
+        "tooltip": "O prompt que o H3 recebe."
+      }
+    }
+  },
+  "LCH3ExtendJoin": {
+    "description": "Junta um clipe do LC H3 Extend ao original com o crossfade do Showrunner e uma correção de cor na emenda.",
+    "inputs": {
+      "extend": {
+        "tooltip": "Do LC H3 Extend."
+      },
+      "images": {
+        "tooltip": "O clipe novo, decodificado (VAE Decode depois do seu sampler), ou o clipe novo depois da sua própria interpolação / color match / upscale (conecte o fps dele também)."
+      },
+      "blend_frames": {
+        "tooltip": "Frames em crossfade onde o fim antigo e a abertura nova mostram o mesmo momento. 8 é o padrão do Showrunner (contado a 24 fps)."
+      },
+      "color_fix": {
+        "tooltip": "O H3 deriva para o próprio visual (mais contraste, pele mais quente) depois da abertura carregada. A diferença para o seu clipe é medida logo depois da emenda e tirada de toda a parte nova, então ela mantém a gradação do seu clipe. 1 = correção total, 0 = desligado. Importa mais em clipes que passaram por upscale ou gradação."
+      },
+      "audio": {
+        "tooltip": "O som do clipe novo (o audio decode do mesmo latent)."
+      },
+      "fps": {
+        "tooltip": "Para um clipe pronto (já interpolado / com upscale): finalize o clipe novo do mesmo jeito, ligue ele em images e o frame rate dele aqui. O original então é mantido exatamente como foi carregado (frames e tamanho) e a parte nova é juntada no frame rate do original. Se a contagem de frames não bater (uma interpolação em bypass passa a taxa alvo dela), a contagem vence. Não ligado = tudo a 24 fps."
+      },
+      "relay": {
+        "tooltip": "Com fps ligado: a saída relay do LC Relay VSR Upscale. A parte nova com upscale é juntada alguns frames por vez e passada pela saída relay para o LC Save Video, então nunca fica na RAM. Ligue images de antes do Relay: é usado quando o Relay está em bypass."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O clipe inteiro: o original e a extensão juntos, no tamanho do original (24 fps, ou o frame rate do original quando fps está ligado). Ligue num node de salvar, ou em outro LC H3 Extend para continuar. Vazio quando o relay é usado (o clipe sai pelo relay)."
+      },
+      "1": {
+        "tooltip": "O som do clipe inteiro."
+      },
+      "2": {
+        "tooltip": "Só a parte nova (depois da abertura herdada). Vazio quando o relay é usado."
+      },
+      "3": {
+        "tooltip": "Só o som da parte nova."
+      },
+      "4": {
+        "tooltip": "A taxa de quadros de saída, para o seu nó de salvar."
+      },
+      "5": {
+        "tooltip": "Quão suave é a junção."
+      },
+      "6": {
+        "tooltip": "Com o relay ligado: o clipe juntado para a entrada relay do LC Save Video, salvo poucos frames por vez."
+      }
+    }
+  },
+  "LCH3ClipWindow": {
+    "description": "Corta start + seconds de um clipe, a 24 fps na grade de frames do H3, com o som cortado junto. Passar do fim segura o último frame.",
+    "inputs": {
+      "images": {
+        "tooltip": "Os frames do clipe (as images do LC Load Video)."
+      },
+      "start_seconds": {
+        "tooltip": "Onde a janela começa no clipe."
+      },
+      "seconds": {
+        "tooltip": "Duração da janela. Ajustada à grade de frames do H3 (5.0 = 124 frames). 10 s ou menos mantém o máximo de detalhe; acima disso a qualidade cai."
+      },
+      "audio": {
+        "tooltip": "O som do clipe (o audio do LC Load Video). Cortado na mesma janela."
+      },
+      "fps": {
+        "tooltip": "A taxa de quadros do clipe (o fps do LC Load Video). Sem ligação = 24."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "A janela a 24 fps, exatamente `length` frames."
+      },
+      "1": {
+        "tooltip": "O som da janela, com a mesma duração dos frames."
+      },
+      "2": {
+        "tooltip": "Contagem de frames na grade do H3. Ligue na duração da geração."
+      },
+      "3": {
+        "tooltip": "A duração real da janela em segundos (length / 24)."
+      },
+      "4": {
+        "tooltip": "O que foi cortado."
+      }
+    }
+  },
+  "LCH3Upscale": {
+    "description": "Faz o upscale de um segmento por rodada a partir do latent salvo (upscaler de latent do MiniMax H3 + uma passada leve do H3 em tiles) para seg_00N_up.mp4. Faça isso quando o corte estiver final. Depois do último, junta todos em <project>_full_upscaled.mp4.",
+    "inputs": {
+      "plan": {
+        "tooltip": "Do LC H3 Story (a saída plan dele)."
+      },
+      "model": {
+        "tooltip": "O mesmo modelo H3 (e LoRA turbo) com que você renderizou."
+      },
+      "clip": {
+        "tooltip": "Text encoder do MiniMax H3."
+      },
+      "vae": {
+        "tooltip": "VAE de vídeo do MiniMax H3."
+      },
+      "index": {
+        "tooltip": "Qual segmento fazer upscale. 0 = o próximo ainda sem upscale. Ponha o número de rodadas igual ao de segmentos e vá embora."
+      },
+      "upscale_by": {
+        "tooltip": "2x: 960 x 544 vira 1920 x 1088."
+      },
+      "steps": {
+        "tooltip": "Steps da passada leve do H3 depois do latent upscaler. 1 foi o melhor nos testes."
+      },
+      "denoise": {
+        "tooltip": "Quanto a passada de luz redesenha. 0.2 adiciona detalhe real e mantém os rostos; mais alto começa a mudá-los."
+      },
+      "brightness_match": {
+        "tooltip": "Mantém cada tile e frame no brilho original, para o upscale não piscar nem escurecer."
+      },
+      "upscale_model": {
+        "tooltip": "O latent upscaler do MiniMax H3, em models/latent_upscale_models. O LC Model Optimizer Video pode baixar ele."
+      }
+    }
+  },
+  "LCH3FacePass": {
+    "description": "Redesenha cada rosto de uma tomada H3 em tamanho de close-up e cola de volta. Só rostos de min_face_px a max_face_px (padrão 80 a 220), e não mais largos que max_face_pct do frame, são mexidos: planos médios e abertos. Use na tomada crua, antes do LC Relay VSR.",
+    "inputs": {
+      "images": {
+        "tooltip": "Os frames de um shot do H3 pronto, no próprio tamanho (antes de qualquer upscale)."
+      },
+      "model": {
+        "tooltip": "O modelo H3 FL2VA com a Turbo LoRA, o mesmo que fez o shot."
+      },
+      "clip": {
+        "tooltip": "O text encoder do H3."
+      },
+      "video_vae": {
+        "tooltip": "O VAE de vídeo do H3."
+      },
+      "audio_vae": {
+        "tooltip": "O VAE de áudio do H3."
+      },
+      "prompt": {
+        "tooltip": "O texto de ação do próprio shot (lugar, câmera, a fala e o tempo dela). Uma linha de enquadramento em close é adicionada na frente."
+      },
+      "strength": {
+        "tooltip": "Quanto cada rosto é redesenhado. 0.60 tira a suavidade e mantém a pessoa. Mais alto começa a mudar quem é."
+      },
+      "max_face_px": {
+        "tooltip": "Rostos maiores que isto ficam em paz: já estão nítidos e voltariam mais suaves (ganham resolução extra de menos)."
+      },
+      "max_face_pct": {
+        "tooltip": "Rostos mais largos que este % do lado menor do quadro ficam em paz: isso é um close-up, e o redesenho avermelha a pele. Planos médios e abertos ficam em torno de 10%."
+      },
+      "min_face_px": {
+        "tooltip": "Rostos menores que isto ficam em paz: poucos pixels, o redesenho transforma em outra pessoa."
+      },
+      "max_faces": {
+        "tooltip": "Os maiores rostos do shot, cada um na sua passada (~1 min cada numa 5090)."
+      },
+      "audio": {
+        "tooltip": "O som do plano. Com ele os lábios acompanham as palavras."
+      },
+      "color_lock": {
+        "tooltip": "Iguala a cor da pele do rosto novo à do original, frame a frame. Evita a vermelhidão que um redesenho forte põe nas bochechas e no nariz."
+      },
+      "redraw_size": {
+        "tooltip": "O tamanho em que cada rosto é redesenhado. auto = o menor que cabe (rápido, bom para rostos pequenos). Rostos acima de ~100 px precisam de uns 3x para ganhar detalhe: 896x1120 chega lá, em cerca de 2.5-3x o tempo."
+      },
+      "steps": {
+        "tooltip": "Steps de amostragem para o redesenho (de strength até 0). Mais steps fazem mais detalhe novo; a parte de amostragem do tempo cresce junto."
+      }
+    }
+  },
+  "LCH3UltimateUpscale": {
+    "description": "MMH3 Ultimate Upscale num nó só para um workflow normal do MiniMax H3: tudo vem do pipe LC H3. Upscaler de latent do MiniMax H3, depois uma passada leve do H3 em tiles. 2x com 1 step em denoise 0.2 é o padrão testado.",
+    "inputs": {
+      "pipe": {
+        "tooltip": "O LC MiniMax H3 pipe (V2): modelos, prompt, referências, sampler, seed."
+      },
+      "latent": {
+        "tooltip": "O latent H3 pronto do sampler principal."
+      },
+      "ref2va": {
+        "tooltip": "Qual modelo renderizou o clipe. Ligue aqui seu switch REF2VA / FL2VA."
+      },
+      "upscale_by": {
+        "tooltip": "2 = o dobro da largura e da altura (arredondado para 32)."
+      },
+      "steps": {
+        "tooltip": "Passos da passada leve do H3. 1 foi o melhor nos testes."
+      },
+      "denoise": {
+        "tooltip": "Quanto a passada de luz redesenha. 0.2 adiciona detalhe e mantém os rostos; mais alto muda eles."
+      },
+      "tile_size": {
+        "tooltip": "Largura e altura dos tiles da passada leve. Menor = menos VRAM, mais lento."
+      },
+      "sampler": {
+        "tooltip": "from pipe = o sampler que seu render principal usou."
+      },
+      "brightness_match": {
+        "tooltip": "Mantém cada tile e frame no brilho original (sem flicker)."
+      },
+      "upscale_model": {
+        "tooltip": "O latent upscaler do MiniMax H3 (models/latent_upscale_models)."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O latent do H3 ampliado: decodifique como o normal."
+      },
+      "1": {
+        "tooltip": "Largura ampliada."
+      },
+      "2": {
+        "tooltip": "Altura ampliada."
+      }
+    }
+  },
+  "LCH3RefModMaker": {
+    "description": "Faz um RefMod: cada imagem do batch vira sua própria referência H3 (rosto, três quartos, perfil, costas, corpo inteiro ...), mais uma voz opcional. Salva em models/refmods no formato que o ComfyUI-MiniMaxH3Mod também lê.",
+    "inputs": {
+      "pictures": {
+        "tooltip": "Os ângulos, como batch ou lista: cada imagem vira sua própria referência. Numa lista os tamanhos podem ser diferentes."
+      },
+      "vae": {
+        "tooltip": "VAE de vídeo do H3."
+      },
+      "name": {
+        "tooltip": "Nome do arquivo. overwrite on: refazer substitui. Off: um nome já usado ganha _2, _3 ..."
+      },
+      "names": {
+        "tooltip": "Um nome por imagem, em ordem, separados por vírgula. Imagens além da lista viram picture_6, picture_7 ..."
+      },
+      "short_edge": {
+        "tooltip": "As imagens são reduzidas para este lado menor (nunca ampliadas). Cada uma custa uns 1280 tokens em 1024."
+      },
+      "save": {
+        "tooltip": "Salva em models/refmods. Off = usa só nesta execução."
+      },
+      "voice": {
+        "tooltip": "Um clipe da voz, salvo como último membro (<Audio n>)."
+      },
+      "audio_vae": {
+        "tooltip": "VAE de áudio do H3, para o clipe de voz."
+      },
+      "voice_seconds": {
+        "tooltip": "O clipe de voz é cortado nesta duração."
+      },
+      "subfolder": {
+        "tooltip": "Pasta dentro de models/refmods."
+      },
+      "overwrite": {
+        "tooltip": "On: uma RefMod com o mesmo nome é substituída, então workflows que carregam ela pegam a nova. Off: salva como name_2, name_3 ..."
+      },
+      "project": {
+        "tooltip": "Um nome de projeto do Showrunner: salva na pasta desse projeto (output/LC_H3/<project>/<subfolder>) em vez de models/refmods. Os cards dele listam em In this project. Vazio = models/refmods."
+      },
+      "proof_sheet": {
+        "tooltip": "Também salva todos os ângulos em tamanho cheio numa folha com legendas, <name>_proof.jpg ao lado do RefMod, para conferir antes de usar. Só quando save está ligado."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Ligue no LC H3 RefMod Apply (funciona sem salvar)."
+      },
+      "1": {
+        "tooltip": "Membros em ordem e onde o arquivo foi salvo."
+      },
+      "2": {
+        "tooltip": "As imagens como foram codificadas."
+      }
+    }
+  },
+  "LCH3RefModLoad": {
+    "description": "Carrega uma RefMod (referências do H3 salvas como latents) de models/refmods. Plugue no LC H3 RefMod Apply.",
+    "inputs": {
+      "refmod": {
+        "tooltip": "Um arquivo RefMod de ComfyUI/models/refmods (pacote ou único)."
+      },
+      "use": {
+        "tooltip": "everything: todos os membros. pictures: só imagens e vídeos. voice: só membros de áudio. face: só a imagem do rosto (Character Swap)."
+      },
+      "vae": {
+        "tooltip": "VAE de vídeo do H3. Transforma a imagem do rosto do RefMod de volta em imagem para a saída picture (LC Vision Moviemaker, prévias). Decodificado uma vez, depois reaproveitado."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Ligue no LC H3 RefMod Apply."
+      },
+      "1": {
+        "tooltip": "Os membros carregados e o tipo de cada um."
+      },
+      "2": {
+        "tooltip": "A imagem do rosto da RefMod como imagem, para o LC Vision Moviemaker ver quem é a RefMod. Precisa da entrada vae na primeira vez."
+      }
+    }
+  },
+  "LCH3RefModApply": {
+    "description": "Adiciona referências RefMod (e um clipe de voz opcional) ao conditioning do H3. Funciona em FL2VA e REF2VA. Encadeie nós Apply para empilhar RefMods. info lista os rótulos adicionados, ex.: <Picture 1> a <Picture 5>, para o prompt.",
+    "inputs": {
+      "conditioning": {
+        "tooltip": "Positivo do H3: FL2VA (Image To Video) ou REF2VA."
+      },
+      "strength": {
+        "tooltip": "1.0 = referência inteira. Mais baixo borra ela até virar uma dica solta. 0 não adiciona nada."
+      },
+      "refmod": {
+        "tooltip": "Do LC H3 RefMod Loader."
+      },
+      "voice": {
+        "tooltip": "Um clipe de voz a adicionar como mais um <Audio n> (precisa de audio_vae). Cite no prompt: \"in the voice from <Audio n>\"."
+      },
+      "audio_vae": {
+        "tooltip": "VAE de áudio do H3, para o clipe de voz."
+      },
+      "voice_seconds": {
+        "tooltip": "O clipe de voz é cortado nesta duração."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O conditioning com as referências adicionadas."
+      },
+      "1": {
+        "tooltip": "Os rótulos que este nó adicionou, um por linha (<Picture n>, <Audio n> ...). Use no prompt."
+      }
+    }
+  },
+  "LCH3AudioSync": {
+    "description": "Faz um vídeo do MiniMax H3 interpretar a sua faixa em vez de um som que o modelo inventa. Coloque entre o latent e o sampler. Sua gravação entra na metade do som e fica parada, então o modelo só decide a imagem que combina com ela, boca incluída. A duração do clipe vem do latent; uma faixa mais curta é completada com silêncio ou repetida em loop. O H3 foi treinado até uns 15 segundos. Use com FL2VA e um frame inicial: no REF2VA a imagem pode pular onde a voz muda de take ou de pessoa.",
+    "inputs": {
+      "latent": {
+        "tooltip": "O latent de imagem-e-som de um nó H3 (Empty MiniMax H3 AV Latent, Image to Video, Reference to Video...)."
+      },
+      "audio_vae": {
+        "tooltip": "O VAE de áudio do H3, o mesmo que os nós H3 usam."
+      },
+      "audio": {
+        "tooltip": "A gravação que o vídeo deve interpretar: uma música, uma fala, qualquer coisa."
+      },
+      "start_seconds": {
+        "tooltip": "Onde na faixa o clipe começa. A própria duração do clipe decide quanto é usado."
+      },
+      "when_short": {
+        "tooltip": "A faixa é mais curta que o clipe: preenche o resto com silêncio, ou repete a faixa em loop."
+      },
+      "positive": {
+        "tooltip": "O conditioning positivo do H3. Passe por aqui: a faixa também é entregue ao H3 como um guia limpo, para a boca seguir as palavras desde o primeiro step (só a trava tem ruído demais no começo)."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O latent com a sua faixa travada na metade de som. Ligue no sampler."
+      },
+      "1": {
+        "tooltip": "Sua faixa cortada exatamente na duração do clipe, para o nó de salvar, para imagem e som terminarem juntos."
+      },
+      "2": {
+        "tooltip": "Durações do clipe e da faixa, e se a faixa foi preenchida."
+      },
+      "3": {
+        "tooltip": "O conditioning positivo com a sua faixa adicionada como guia (só quando positive está ligado)."
+      }
+    }
+  },
+  "LCH3Story": {
+    "description": "O filme inteiro num node só: elenco, lugares e tomadas. Cada tomada mostra as linhas dela para ler e editar; o LC H3 Make envolve as pessoas, imagens e som em volta delas quando a tomada é feita. Salva story.json e plan.json em output/LC_H3/<project>/. O botão 🎙 de uma tomada trava uma fala gravada (Voice Studio) no som dela.",
+    "inputs": {
+      "story": {
+        "tooltip": "O elenco, os lugares e os planos em JSON. Preencha no nó."
+      },
+      "max_shot_seconds": {
+        "tooltip": "O shot mais longo que esta máquina renderiza de uma vez. Um shot mais longo é feito em partes, cada uma continuando a anterior."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Para o LC H3 Make: um segmento por plano."
+      },
+      "1": {
+        "tooltip": "As imagens de elenco e lugar, vozes e falas gravadas, para as refs do LC H3 Make."
+      },
+      "2": {
+        "tooltip": "O nome da pasta do projeto."
+      },
+      "3": {
+        "tooltip": "O que corrigir. Vazio quando está tudo certo."
+      }
+    }
+  },
+  "LCH3Project": {
+    "description": "Escolhe o projeto em que o workflow inteiro salva: um da lista, ou ➕ new project. Lista output/LC_H3, os mais novos primeiro.",
+    "inputs": {
+      "project": {
+        "tooltip": "Seus projetos do Showrunner, os mais novos primeiro. Escolha um para tudo ser salvo na pasta dele. ➕ new project cria um com o nome abaixo. 📂 No project: o workflow funciona sozinho e salva em output/LC_H3/_No project."
+      },
+      "new_name": {
+        "tooltip": "Só com ➕ new project: o nome do projeto novo. Um nome que já é um projeto só abre ele."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O nome do projeto, para toda entrada 📁 project (RefMod Maker, Load Video, Project Path ...)."
+      }
+    }
+  },
+  "LCH3ProjectSettings": {
+    "description": "Anota o que esta execução usou (modelos, text encoder, VAE, LoRAs, sampler, scheduler, steps ...) na pasta do projeto: settings/<workflow>.json e settings/history.jsonl. Só registra e mostra.",
+    "inputs": {
+      "project": {
+        "tooltip": "O nome do projeto do Showrunner (a caixa 📁 project). Em branco = mostra a lista sem salvar."
+      },
+      "workflow": {
+        "tooltip": "Qual workflow é este (showrunner, redo, voice, refmod ...). Cada um tem seu próprio arquivo de configurações."
+      },
+      "save": {
+        "tooltip": "every run: o arquivo sempre guarda a última execução (SR Showrunner). first run only: escrito uma vez, nunca substituído (SR RefMod Maker). never: nada é escrito, o nó compara este workflow com a execução do Showrunner (SR Redo, SR Voice Studio)."
+      },
+      "after": {
+        "tooltip": "Opcional: ligue qualquer saída aqui para salvar depois que aquele nó rodou."
+      },
+      "metadata": {
+        "tooltip": "O metadata do LC Save Metadata: prompt, seed, steps, cfg, sampler, scheduler, tamanho e modelos, exatamente como as imagens são salvas."
+      },
+      "optimizer": {
+        "tooltip": "O resumo do LC Model Optimizer: os arquivos que ele realmente carregou (★ Recommended resolvido) e as acelerações que usou."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "A lista de modelos e configurações que esta execução usou."
+      }
+    }
+  },
+  "LCH3ProjectPath": {
+    "description": "Onde um workflow do Showrunner Suite salva: dentro de output/LC_H3/<project>/, com o nome do projeto. Mesma regra de pasta do Story board, então caracteres estranhos caem na mesma pasta.",
+    "inputs": {
+      "project": {
+        "tooltip": "O nome do projeto do Showrunner (a caixa 📁 project)."
+      },
+      "folder": {
+        "tooltip": "Uma pasta dentro do projeto (voices, lines, cast/Anika ...). Em branco = a própria pasta do projeto, ao lado do filme."
+      },
+      "name": {
+        "tooltip": "Somado ao nome do projeto: final -> <project>_final_00001. Em branco = só o nome do projeto."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Ligue no filename_prefix de um nó de salvar."
+      },
+      "1": {
+        "tooltip": "O nome do projeto como a pasta dele escreve."
+      },
+      "2": {
+        "tooltip": "Só a pasta (LC_H3/<project>/<folder>), para um nó de pasta."
+      }
+    }
+  },
+  "LCH3ProjectMovie": {
+    "description": "Escolhe o filme a finalizar na pasta do projeto: o rascunho do Make, ou um redo do SR Redo quando ele for mais novo. Um filme finalizado (<project>_final) nunca é escolhido.",
+    "inputs": {
+      "project": {
+        "tooltip": "O nome do projeto do Showrunner."
+      },
+      "draft": {
+        "tooltip": "O vídeo do LC H3 Make: o Make roda primeiro, então um rascunho novo já está na pasta antes de este olhar."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O filme mais novo: o rascunho, ou seu último redo quando ele for mais novo."
+      }
+    }
+  },
+  "LCH3StoryCardPrompt": {
+    "description": "Transforma um card de elenco, roupa, lugar ou objeto de uma Story num prompt de imagem e um latent vazio para qualquer modelo de imagem. Salve a imagem com o LC H3 Save to Story e ela cai no card.",
+    "inputs": {
+      "project_name": {
+        "tooltip": "Do LC H3 Story 🎬 (assim a story é salva antes de ser lida)."
+      },
+      "vae": {
+        "tooltip": "O VAE do modelo de imagem: o latent vazio é feito para caber nele."
+      },
+      "kind": {
+        "tooltip": "cast card: a pessoa a partir do visual, da cintura para cima, com uma regata branca simples, em fundo cinza liso. cast card + outfit: o headshot e a pessoa da cabeça aos pés no figurino dela (das notas de figurino do card), numa execução só: os dois slots do cast card são preenchidos. cast outfit: só a imagem 👗 do figurino. outfit: uma troca de roupa na pessoa que a veste, da cabeça aos pés, em fundo cinza liso (um manequim invisível quando ninguém ou qualquer um veste). place: o cômodo, vazio. 360 panorama: o cômodo dando a volta inteira (2:1), para o slot 🌐. prop: o objeto sozinho, em fundo cinza liso."
+      },
+      "name": {
+        "tooltip": "O card de elenco, roupa, lugar ou objeto. Vazio = o primeiro."
+      },
+      "width": {
+        "tooltip": "0 = o tamanho que este tipo quer (cast card e prop 1024 x 1024, outfit 896 x 1152, place 1344 x 768, 360 2048 x 1024)."
+      },
+      "height": {
+        "tooltip": "0 = o tamanho que este tipo pede."
+      },
+      "style": {
+        "tooltip": "Opcional. Palavras adicionadas ao prompt (um visual de filme, uma época, um estilo de arte)."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Um latent vazio no tamanho da imagem."
+      },
+      "1": {
+        "tooltip": "O prompt da imagem. Edite no caminho se quiser."
+      },
+      "2": {
+        "tooltip": "Para qual card é a imagem: ligue no LC H3 Save to Story."
+      }
+    }
+  },
+  "LCH3SaveToStory": {
+    "description": "Coloca uma imagem direto num card da Story: imagem do elenco, figurino, imagem do cômodo, 360 panorama, objeto ou o frame de start / end de uma tomada. Imagens de elenco, figurino e objeto são recortadas sobre um cinza liso. O node Story mostra na hora. Imagens antigas são mantidas; uma nova nunca grava por cima delas.",
+    "inputs": {
+      "images": {
+        "tooltip": "A imagem (a primeira de um batch)."
+      },
+      "kind": {
+        "tooltip": "Em qual slot vai. from card: o que o Card Prompt estava fazendo. cast card: o retrato. cast outfit: a roupa 👗 do cast card. Imagens de elenco, roupa e objeto são recortadas sobre cinza liso. shot start / end: o quadro 🖼 inicial ou 🏁 final do take."
+      },
+      "name": {
+        "tooltip": "Vazio = o card do Card Prompt. Um nome de elenco, roupa, lugar ou objeto ainda sem card cria um card novo. Para shot start / end: o número do take."
+      },
+      "project": {
+        "tooltip": "Vazio = o projeto do Card Prompt."
+      },
+      "card": {
+        "tooltip": "Do LC H3 Story Card Prompt ou LC H3 Shot Card."
+      }
+    }
+  },
+  "LCH3ShotCard": {
+    "description": "Um trabalho de storyboard para qualquer modelo de imagem: o frame de start ou end de uma tomada como prompt, as caixas de marcação, o fundo e as imagens do elenco. Salve a imagem com o LC H3 Save to Story e ela vai para o slot da tomada; deixe shot em branco e cada execução pega o próximo slot vazio.",
+    "inputs": {
+      "project_name": {
+        "tooltip": "Do LC H3 Story 🎬 (assim a story é salva antes de ser lida)."
+      },
+      "vae": {
+        "tooltip": "O VAE do modelo de imagem: o latent vazio é feito para caber nele."
+      },
+      "shot": {
+        "tooltip": "Em branco = o próximo shot que ainda não tem este frame (rode de novo para o seguinte). Um número = aquele shot."
+      },
+      "slot": {
+        "tooltip": "start: a primeira imagem do shot (cortes). end: a imagem em que o shot termina."
+      },
+      "width": {
+        "tooltip": "16:9 como o vídeo. As caixas se ajustam a isso."
+      },
+      "base_seed": {
+        "tooltip": "Sai com o número do plano somado, para cada plano ter o seu."
+      },
+      "style": {
+        "tooltip": "Opcional. Somado ao visual da Story em todo frame, palavra por palavra."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Um latent vazio no tamanho do frame."
+      },
+      "1": {
+        "tooltip": "O prompt inteiro: a cena, as pessoas nela com a aparência delas, onde ficam. Para modelos sem caixas."
+      },
+      "2": {
+        "tooltip": "Só a cena (sem pessoas): o prompt base do LC MOSS Layout Prompt, cujas caixas levam as pessoas."
+      },
+      "3": {
+        "tooltip": "As caixas 📐 para LC MOSS Layout Prompt / LC Flux 3 Layout Prompt."
+      },
+      "4": {
+        "tooltip": "As caixas em palavras (\"Nova is on the left of the frame.\")."
+      },
+      "5": {
+        "tooltip": "A vista 360 ou a imagem da sala do shot (para um frame final: o frame inicial dele), no tamanho do quadro. Preto se não houver."
+      },
+      "6": {
+        "tooltip": "As imagens das pessoas neste frame (1024 x 1024), para nós de referência / rosto."
+      },
+      "7": {
+        "tooltip": "Largura."
+      },
+      "8": {
+        "tooltip": "Altura."
+      },
+      "9": {
+        "tooltip": "seed + número do plano."
+      },
+      "10": {
+        "tooltip": "Qual slot é: ligue no LC H3 Save to Story."
+      },
+      "11": {
+        "tooltip": "True quando este take é feito sobre um quadro aberto anterior do mesmo lugar (fundo): mande por uma edição de caixas (LC MOSS Box Edit) para só as caixas mudarem. False: renderiza do zero a partir do prompt."
+      },
+      "12": {
+        "tooltip": "As imagens do elenco lado a lado, da esquerda para a direita como estão no quadro: a referência de rosto para uma passada de edição (a 2ª referência do Krea 2 Identity Edit). Vazio quando ninguém no quadro tem imagem, então a edição mantém os rostos do próprio quadro."
+      },
+      "13": {
+        "tooltip": "True para um close-up ou plano médio: a edição vai para o fundo vazio (ao lado), não para o quadro de layout, ou a pessoa do layout volta como uma segunda cópia."
+      },
+      "14": {
+        "tooltip": "O prompt da passada Identity Edit: o prompt inteiro, mais os rostos da folha de elenco e as roupas como escritas."
+      }
+    }
+  },
+  "LCH3Make": {
+    "description": "Faz os takes de uma LC H3 Story: monta o próximo, amostra e salva (takes, a cauda de onde o próximo take começa, o filme juntado). make: all remaining encadeia todo take ainda não feito.",
+    "inputs": {
+      "plan": {
+        "tooltip": "Do LC H3 Story 🎬."
+      },
+      "pipe": {
+        "tooltip": "LC MiniMax H3 Pipe V2 com o modelo H3 (fl2va_model), seu text encoder, os VAEs de vídeo e áudio, width / height, steps, sampler e scheduler. A seed é aleatória para cada take e cada redo (salva com o take)."
+      },
+      "make": {
+        "tooltip": "all remaining: um Run faz todos os segmentos ainda não salvos, um depois do outro, quantos forem (só uma execução espera na fila, então Stop encerra ali mesmo; Run de novo para continuar). next segment: um Run, um segmento. redo: faz de novo o segmento número index."
+      },
+      "index": {
+        "tooltip": "Só usado quando make é redo: o segmento a refazer."
+      },
+      "crf": {
+        "tooltip": "Qualidade do mp4. Menor = melhor e maior. 16 é quase sem perdas."
+      },
+      "refs": {
+        "tooltip": "Do LC H3 Story 🎬: as imagens do elenco e dos lugares."
+      },
+      "redo_after": {
+        "tooltip": "Quando o index refaz um segmento que já está salvo. A take antiga é sempre guardada na pasta takes do projeto.\njust this segment: um novo final. Os segmentos depois dele são mantidos, mas o próximo deixa de se juntar (aparece como feito a partir do final antigo) até você refazê-lo.\nrepair (keep its ending): o final dele é fixado no final antigo, então o segmento seguinte ainda se junta e nada mais muda.\nVários segmentos ruins seguidos (5 e 6 ruins, 7 ok): refaça o 5 com just this segment, depois o 6 com repair.\nthis + the CONTINUE ones after it: os segmentos que seguem direto deste também são deixados de lado; volte o index para 0 e coloque na fila para fazê-los de novo. Um CUT depois dele permanece."
+      },
+      "refs_on": {
+        "tooltip": "Quando as referências são enviadas. cuts only: só segmentos CUT, então todo CONTINUE segue direto a partir dos frames anteriores (junções mais suaves). cuts + re-anchors: segmentos CUT, e um CONTINUE que perdeu o rosto (uma referência num CONTINUE comum puxava a abertura para longe dos frames carregados nos testes). cuts + places on continues: segmentos CUT recebem tudo; um CONTINUE recebe só as imagens de lugar, layout e objetos (quem fica onde, para que lado a porta abre), nunca os rostos, que seguem dos frames anteriores. Um CONTINUE que não é close-up também recebe o cômodo do lugar (sua imagem do cômodo, ou o primeiro segmento aberto do lugar) para que uma câmera que se afasta encontre o mesmo cômodo. every segment: sempre."
+      },
+      "hold_scene": {
+        "tooltip": "Mantém o cômodo igual entre os cortes: toda tomada seguinte com mais de uma pessoa recebe um frame do primeiro plano aberto como referência de layout (quem senta onde, a mesa, a janela). Close-ups de uma pessoa não. Uma imagem de layout sua toma o lugar dele."
+      },
+      "memory": {
+        "tooltip": "Mantém o elenco igual. clip: cerca de 1 s do segmento 1 (imagem e som) entra como referência de vídeo para rostos, cabelo, roupas e vozes continuarem iguais, num CUT escrito na história, e como um empurrãozinho em qualquer CONTINUE que começa sem um rosto claro (ou depois de um segmento cujo rosto derivou). on: um retrato parado do segmento 1 (ou memory_image). off: só o texto de estilo. clip every segment: o clipe entra em todo CONTINUE também. Melhor para filmes longos de uma tomada só (lip sync): os rostos se mantêm muito mais tempo, cada segmento leva uns 25% a mais. Ainda deriva: uns 13 a 15 segmentos antes do rosto mudar."
+      },
+      "memory_gap": {
+        "tooltip": "Segundos de tempo vazio que o H3 vê entre a memória e o início do corte. Sem intervalo o H3 trata a memória como o momento logo antes do corte e abre na pose dela. 5 s funcionou nos testes. 0 = H3 stock."
+      },
+      "color_match": {
+        "tooltip": "Mantém a cor estável nas junções de uma cena contínua: os quadros carregados são puxados um pouco em direção ao início da cena (o último CUT). 0.5 suaviza os saltos de cor nas junções; aumente quando o info do Make apontar uma cena desviando. 0 = desligado."
+      },
+      "carry_on_line": {
+        "tooltip": "Segmentos CONTINUE: adiciona uma linha dizendo ao H3 que a abertura é o momento anterior seguindo direto."
+      },
+      "prompt_format": {
+        "tooltip": "sections: o layout em que o H3 foi treinado (description / soundscape / non_diegetic_music: N/A, diálogo como <d>[English] ... </d>, e o bloco de referência para a memória). plain: texto de estilo + ação."
+      },
+      "fixed_seed": {
+        "tooltip": "0 = uma seed aleatória nova para cada take e cada redo. Qualquer outro número: todo take usa ele, os redos também, para você mudar uma coisa e comparar. A seed de um take está no info do Make."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O filme pronto, todos os takes juntos. Enviado quando o último take é feito, então os nós depois dele (pós-processamento, save) rodam uma vez no fim."
+      },
+      "1": {
+        "tooltip": "O som deste plano."
+      },
+      "2": {
+        "tooltip": "O que foi feito e salvo, a semelhança do rosto e quão suave é cada junção."
+      }
+    }
+  },
+  "LCFrameInterpolate": {
+    "description": "Movimento suave com RIFE 4.26: qualquer fps alvo (não só 2x), cortes de cena mantidos em vez de transformados, e a duração ajustada ao áudio para imagem e som terminarem juntos.",
+    "inputs": {
+      "images": {
+        "tooltip": "Os frames do clipe."
+      },
+      "source_fps": {
+        "tooltip": "A taxa de quadros atual do clipe (H3 e a maioria dos modelos de vídeo: 24)."
+      },
+      "target_fps": {
+        "tooltip": "A taxa de frames que você quer. Qualquer número: 48 e 60 são fluidos, 30 combina com vídeo de celular."
+      },
+      "model": {
+        "tooltip": "rife426.pth (RIFE 4.26) é o melhor para vídeo de IA e é baixado uma vez (21 MB) se faltar. crossfade mistura os vizinhos, sem modelo: rápido mas suave no movimento."
+      },
+      "scene_cut": {
+        "tooltip": "Quão diferentes dois frames precisam ser para contar como corte (segurado, não transformado). 0.12 pega cortes secos e deixa movimento rápido em paz. 0 = off."
+      },
+      "audio": {
+        "tooltip": "O som do clipe. A saída é feita com exatamente a duração do áudio, para imagem e som terminarem juntos."
+      },
+      "batch_size": {
+        "tooltip": "Frames novos feitos por passada da GPU. Maior é mais rápido e usa mais VRAM."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O clipe suave."
+      },
+      "1": {
+        "tooltip": "A nova taxa de quadros, para o nó de salvar."
+      },
+      "2": {
+        "tooltip": "O que foi feito."
+      }
+    }
+  },
+  "LCH3Destutter": {
+    "description": "Corrige o engasgo do turbo do H3 (todo 4º quadro fica parado): os quadros parados são redesenhados pelo RIFE para o movimento andar por igual. Contagem de quadros, duração e som ficam iguais; nunca desenha por cima de cortes.",
+    "inputs": {
+      "images": {
+        "tooltip": "O take ou o filme juntado, antes da interpolação de frames."
+      },
+      "mode": {
+        "tooltip": "auto corrige um take só quando ele segura todo 4º quadro (o engasgo do turbo) e deixa movimento uniforme em paz. on corrige todo quadro parado que achar, no ritmo ou não. off passa os quadros adiante."
+      },
+      "model": {
+        "tooltip": "O modelo RIFE que redesenha os frames parados. rife426.pth baixa uma vez (21 MB) se estiver faltando. crossfade mistura em vez disso (sem modelo, mais suave)."
+      },
+      "batch_size": {
+        "tooltip": "Frames redesenhados por passada da GPU. Maior é mais rápido e usa mais VRAM."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Os mesmos frames, com os parados redesenhados. Mesma contagem, então o som fica em sincronia."
+      },
+      "1": {
+        "tooltip": "O que foi encontrado e corrigido, plano a plano."
+      }
+    }
+  },
+  "LCH3Redo": {
+    "description": "Refaz um trecho de um filme pronto com o MiniMax H3: a imagem, o som, os dois, ou troca a voz. Ligue o start_time / end_time do LC Load Video (selection mark) em start / end, positive + latent no seu sampler (denoise 1.0), depois o LC H3 Redo Join. voice swap não renderiza nada: a cadeia do sampler é pulada.",
+    "inputs": {
+      "images": {
+        "tooltip": "O filme inteiro (LC Load Video)."
+      },
+      "clip": {
+        "tooltip": "Text encoder do MiniMax H3 (não carregado no voice swap)."
+      },
+      "vae": {
+        "tooltip": "VAE de vídeo do MiniMax H3 (não carregado no voice swap)."
+      },
+      "audio_vae": {
+        "tooltip": "VAE de áudio do MiniMax H3 (não carregado no voice swap)."
+      },
+      "prompt": {
+        "tooltip": "O que acontece no trecho, escrito como um take: linha do elenco, Place:, Camera:, a ação, Sound:. Os tempos contam a partir do início do trecho (\"At 0.50 seconds\" = meio segundo depois)."
+      },
+      "start": {
+        "tooltip": "Onde o trecho refeito começa, em segundos do filme. Não comece no meio de uma fala ou movimento."
+      },
+      "end": {
+        "tooltip": "Onde termina. Não termine no meio de uma fala ou movimento. Uma mudança grande precisa de uns 4 s, o bastante para a ação inteira e a saída."
+      },
+      "hold_frames": {
+        "tooltip": "Quadros reais mantidos de cada lado do trecho para o take alinhar com o filme. Eles também são o cross-dissolve no Join. 12 não teve emendas no bench. Um corte do filme dentro deles continua um corte limpo."
+      },
+      "seed": {
+        "tooltip": "Repassado ao seu sampler. Mude para outro take."
+      },
+      "redo": {
+        "tooltip": "O que é refeito no trecho. picture + sound: ação nova e fala nova. picture only: o som do filme é mantido exatamente. sound only: a imagem é mantida exatamente, o H3 refaz o som em cima dela (sorteia de novo o tom de uma fala, mesmas palavras no prompt). voice swap: nada é renderizado, o Join troca a voz no trecho pela que está na entrada voice dele."
+      },
+      "max_resolution": {
+        "tooltip": "Maior resolução em que o take é renderizado (lado maior). O Join volta para o tamanho do filme."
+      },
+      "audio": {
+        "tooltip": "O som do filme."
+      },
+      "fps": {
+        "tooltip": "A taxa de quadros do filme (o fps do LC Load Video). Sem ligação = 24."
+      },
+      "voice": {
+        "tooltip": "Opcional: um clipe da pessoa falando (10 a 20 s, uma voz). Falas novas no trecho são ditas nesta voz. Conecte quando o filme tem pouca outra fala, ou quando mais de uma pessoa fala."
+      },
+      "keep_voice": {
+        "tooltip": "Ligado: falas novas mantêm a voz de quem fala, tirada do que é dito nos 14 s de cada lado do trecho. Um clipe em voice é usado no lugar. Desligado: o H3 inventa a voz. Usado por picture + sound e sound only."
+      }
+    }
+  },
+  "LCH3RedoJoin": {
+    "description": "Coloca uma take do LC H3 Redo de volta no filme com uma fusão cruzada sobre os frames mantidos de cada lado. sound only mantém os frames do filme e faz fade in do som da take; voice swap passa a fala do trecho pelo LC Voice Changer com a entrada voice. take + take_audio são só o trecho, para um preview.",
+    "inputs": {
+      "redo": {
+        "tooltip": "Do LC H3 Redo."
+      },
+      "images": {
+        "tooltip": "O take, decodificado (VAE Decode depois do seu sampler), ou depois do seu próprio color match / interpolação / upscale (ligue o fps dele também)."
+      },
+      "audio": {
+        "tooltip": "O som do take (o decode de áudio do mesmo latent). Usado para imagem + som e só som."
+      },
+      "fps": {
+        "tooltip": "A taxa de quadros do take depois da sua interpolação. Sem conexão = 24. Se não bater com a contagem de quadros (uma interpolação em bypass), a contagem ganha."
+      },
+      "voice": {
+        "tooltip": "Só para voice swap: com quem o trecho deve soar parecido, uma pessoa falando (o LC Voice Changer usa os primeiros 10 s; clipes mais longos e vivos trocam mais limpo)."
+      },
+      "passes": {
+        "tooltip": "só voice swap: passadas do LC Voice Changer. Acima de 3 começa a borrar."
+      },
+      "split_speech": {
+        "tooltip": "Só para voice swap. Ligado: o LC Audio Split tira a fala primeiro e só ela é trocada, música e efeitos voltam intocados. Desligado: o som inteiro do trecho passa pelo trocador de voz (só cenas silenciosas)."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O filme inteiro com o trecho refeito, no tamanho e na taxa de frames do filme."
+      },
+      "1": {
+        "tooltip": "O som do filme inteiro."
+      },
+      "2": {
+        "tooltip": "Só a janela (take) no tamanho e na taxa do filme, para conferir."
+      },
+      "3": {
+        "tooltip": "A taxa de quadros do filme, para o seu nó de salvar."
+      },
+      "4": {
+        "tooltip": "O que foi juntado."
+      },
+      "5": {
+        "tooltip": "Só o som da janela, para acompanhar o take."
+      }
+    }
+  },
+  "LCH3LineCuts": {
+    "description": "Divide uma gravação numa corrente de clipes H3 (LC H3 Audio Sync, depois LC H3 Extend) usando os tempos de palavra do LC Transcribe. Os cortes caem em fins de frase ou pausas, nunca dentro de uma palavra, para os lábios seguirem a gravação inteira.",
+    "inputs": {
+      "part": {
+        "tooltip": "1 = o primeiro clipe (LC H3 Audio Sync). 2 em diante = cada LC H3 Extend, em ordem. Ligue after_part em vez disso e ele conta sozinho."
+      },
+      "max_seconds": {
+        "tooltip": "Vídeo novo mais longo por parte. Os cortes caem num fim de frase quando há um ao alcance, senão numa pausa. 8 a 10 s segura melhor; 6 a 8 para pouca VRAM."
+      },
+      "overlap": {
+        "tooltip": "A mesma sobreposição dos seus nós LC H3 Extend."
+      },
+      "speaker": {
+        "tooltip": "Quem diz as falas no prompt: ela, ele, o velho, Lisa..."
+      },
+      "audio": {
+        "tooltip": "A gravação inteira, a mesma que o LC Transcribe ouviu. Não precisa com sound_pipe."
+      },
+      "words_json": {
+        "tooltip": "O words_json do LC Transcribe: o tempo de cada palavra. Não precisa com sound_pipe."
+      },
+      "timings": {
+        "tooltip": "Opcional: as deixas do LC H3 Dialogue (ou os timings do LC Dialogue). O tom de cada fala vai para o prompt (she says sadly, close to tears, ...) para o rosto atuar o que a voz faz. Com duas ou mais vozes, cada fala nomeia quem fala."
+      },
+      "lead_in": {
+        "tooltip": "Silêncio antes da primeira palavra. Players e áudio Bluetooth acordam atrasados e cortam a primeira palavra sem isso, e ela ganha uma pausa antes de falar."
+      },
+      "sound_pipe": {
+        "tooltip": "LC Sound Pipe: a gravação, suas palavras, deixas e plano num fio só. Conectado, ele substitui audio, words_json, timings, speaker, lead_in, max_seconds e overlap, para toda parte ler o mesmo plano."
+      },
+      "after_part": {
+        "tooltip": "O número da parte do clipe anterior a este (a saída part do Line Cuts anterior). Conectado, esta parte se conta sozinha: cole uma seção e simplesmente funciona."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "O trecho da gravação desta parte, com silêncio até o fim do clipe. Parte 1: o audio do LC H3 Audio Sync (start_seconds 0). Parte 2 em diante: a line do LC H3 Extend (speech_start 0)."
+      },
+      "1": {
+        "tooltip": "A duração do clipe desta parte em frames (parte 1: a duração do H3 Image to Video / latent)."
+      },
+      "2": {
+        "tooltip": "Parte 2 em diante: os seconds do LC H3 Extend."
+      },
+      "3": {
+        "tooltip": "As falas com tempo desta parte (At 1.2 seconds, she says, \"...\") no relógio próprio deste clipe. Com os segmentos do Moviemaker no sound pipe: aquele segmento, com o tom de cada fala adicionado."
+      },
+      "4": {
+        "tooltip": "Quantas partes a gravação precisa: esse tanto de clipes na cadeia."
+      },
+      "5": {
+        "tooltip": "Onde cada parte começa e termina na gravação."
+      },
+      "6": {
+        "tooltip": "True quando a gravação precisa desta parte. Conecte num LC Boolean Switch (on_true = o Join desta parte, on_false = o clipe anterior): uma gravação curta então pula as partes de que não precisa."
+      },
+      "7": {
+        "tooltip": "O número desta parte: ligue no after_part do próximo Line Cuts."
+      },
+      "8": {
+        "tooltip": "O corte de cada parte em JSON: ligue no plan do LC Vision Moviemaker."
+      }
+    }
+  },
+  "LCSoundPipe": {
+    "description": "Empacota uma gravação e sua fala (tempos de palavra, falas, tons, quem fala) num fio só e calcula uma vez onde cada clipe começa e termina, para toda seção de lip sync ler o mesmo plano.",
+    "inputs": {
+      "audio": {
+        "tooltip": "A gravação inteira (LC Load Audio, LC H3 Dialogue, a sua)."
+      },
+      "words_json": {
+        "tooltip": "O words_json do LC Transcribe: o tempo de cada palavra."
+      },
+      "speaker": {
+        "tooltip": "Quem diz as falas quando há uma voz só: she, he, the old man, Lisa..."
+      },
+      "max_seconds": {
+        "tooltip": "Vídeo novo mais longo por clipe. 8 a 10 s segura melhor; 6 a 8 para pouca VRAM."
+      },
+      "overlap": {
+        "tooltip": "A mesma sobreposição dos seus segmentos LC H3 Extend / Showrunner."
+      },
+      "lead_in": {
+        "tooltip": "Silêncio antes da primeira palavra, para os players não cortarem e ela ter um respiro antes de falar."
+      },
+      "transcript": {
+        "tooltip": "Falas com tempos (a transcrição do LC Transcribe ou do LC Load Audio). O LC Vision Moviemaker lê elas."
+      },
+      "cues": {
+        "tooltip": "As deixas do LC H3 Dialogue (ou do LC Load Audio): o tom e o falante de cada fala."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "A gravação, suas palavras, deixas e plano num só fio."
+      },
+      "1": {
+        "tooltip": "O corte de cada clipe em JSON: ligue no plan do LC Vision Moviemaker."
+      },
+      "2": {
+        "tooltip": "Quantos clipes a gravação precisa."
+      }
+    }
+  },
+  "LCSoundPipeEdit": {
+    "description": "Muda só o que você liga num pipe de som: áudio limpo com a mesma duração, falas, tons ou os prompts do Moviemaker.",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "O pipe de som a mudar."
+      },
+      "audio": {
+        "tooltip": "Só mesma duração e tempo (nivelado, limpo): todo tempo do pipe continua valendo."
+      },
+      "transcript": {
+        "tooltip": "Novas falas com tempo."
+      },
+      "cues": {
+        "tooltip": "Deixas novas (tons)."
+      },
+      "segments_json": {
+        "tooltip": "O segments_json do LC Vision Moviemaker: um prompt por clipe. O Line Cuts então usa esses (com o tom de cada fala adicionado) em vez de falas simples com tempo."
+      }
+    }
+  },
+  "LCSoundPipeOut": {
+    "description": "Desempacota um pipe de som: a gravação, os tempos das palavras, falas, tons, falante, lead-in e plano.",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "O pipe de som a desempacotar."
+      }
+    }
+  },
+  "LCH3LipSyncPlan": {
+    "description": "Lip sync de uma gravação de qualquer duração, um segmento curto por rodada: transforma um sound pipe num plano do Showrunner para LC H3 Segment, Segment Save e Assemble. Cada segmento continua do anterior, com seu trecho da gravação travado no som.",
+    "inputs": {
+      "sound_pipe": {
+        "tooltip": "LC Sound Pipe (com os segmentos do Moviemaker vindos do LC Sound Pipe Edit, se você usar)."
+      },
+      "project": {
+        "tooltip": "A pasta do projeto (output/LC_H3/<project>). Uma gravação nova ou prompts novos recomeçam os segmentos; os antigos vão para takes_old_<time>."
+      },
+      "scene": {
+        "tooltip": "Quem está na tela e onde: aparência, roupa, lugar, luz, câmera. Vai em todo segmento. Deixe as falas de fora: elas vêm da gravação."
+      },
+      "start_picture": {
+        "tooltip": "O primeiro frame do segmento 1 (a aparência dela e o lugar). Sem ele, ligue o first_frame do LC H3 Segment."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Um plano do Showrunner: ligue no LC H3 Segment e no LC H3 Assemble."
+      },
+      "1": {
+        "tooltip": "O trecho da gravação de cada segmento."
+      },
+      "2": {
+        "tooltip": "Quantos segmentos a gravação precisa."
+      }
+    }
+  },
+  "LCH3StorySuite": {
+    "description": "O LC H3 Story do Showrunner Suite. O projeto vem do LC H3 Project 📁: escolha um lá e a história dele carrega aqui. O quadro salva sozinho em output/LC_H3/<project>/, e a pasta guarda uma cópia de tudo que a história usa, então a pasta é o projeto inteiro. Um projeto do Story antigo é convertido na primeira vez que abre (o story.json antigo fica como story_before_suite.json).",
+    "inputs": {
+      "story": {
+        "tooltip": "O elenco, lugares e tomadas em JSON. Preencha no nó."
+      },
+      "max_shot_seconds": {
+        "tooltip": "A tomada mais longa que esta máquina renderiza de uma vez. Uma tomada mais longa é feita em partes, cada uma continuando a anterior."
+      },
+      "project": {
+        "tooltip": "Do LC H3 Project 📁. Escolher um projeto lá carrega a história dele aqui; ➕ new project começa um quadro vazio."
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "Para o LC H3 Make: um segmento por tomada."
+      },
+      "1": {
+        "tooltip": "As imagens do elenco e dos lugares, vozes e falas gravadas, para os refs do LC H3 Make."
+      },
+      "2": {
+        "tooltip": "O nome da pasta do projeto."
+      },
+      "3": {
+        "tooltip": "O que corrigir. Vazio quando está tudo certo."
+      }
+    }
+  }
+}

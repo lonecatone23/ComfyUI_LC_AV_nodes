@@ -277,8 +277,10 @@ def _clean(raw: dict, old: dict, max_s: float) -> dict:
         name = name[:1].upper() + name[1:]
         o = old_cast.get(name.lower(), {})
         who = s(c.get("who")).lower()
-        cast.append({"id": o.get("id") or uid("c"), "name": name, "who": who if who in WHO else "person",
-                     "look": s(c.get("look")).replace(". ", ", ").rstrip("."), "picture": o.get("picture"), "voice": o.get("voice")})
+        # everything you put on the card stays (RefMod, outfit, crops, voice ...): the model only writes the words
+        cast.append({**o, "id": o.get("id") or uid("c"), "name": name, "who": who if who in WHO else o.get("who") or "person",
+                     "look": s(c.get("look")).replace(". ", ", ").rstrip(".") or s(o.get("look")),
+                     "picture": o.get("picture"), "voice": o.get("voice")})
     names = [c["name"] for c in cast]
 
     places = []
@@ -287,9 +289,8 @@ def _clean(raw: dict, old: dict, max_s: float) -> dict:
         if not name:
             continue
         o = old_places.get(name.lower(), {})
-        places.append({**{k: o[k] for k in ("picture", "panorama", "front", "anchors", "close_view", "pano_prompt") if k in o},
-                       "id": o.get("id") or uid("p"), "name": name, "description": s(p.get("description")),
-                       "sound": s(p.get("sound")), "picture": o.get("picture"), "anchors": o.get("anchors") or []})
+        places.append({**o, "id": o.get("id") or uid("p"), "name": name, "description": s(p.get("description")) or s(o.get("description")),
+                       "sound": s(p.get("sound")) or s(o.get("sound")), "picture": o.get("picture"), "anchors": o.get("anchors") or []})
     pnames = {p["name"].lower(): p["name"] for p in places}
 
     shots = []

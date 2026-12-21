@@ -2,7 +2,7 @@
 
 How to fill in the cards on **LC H3 Story** so MiniMax H3 makes the movie you meant. Everything here comes from test renders (Coffee Date, Uber run, a wardrobe test with three people, outfits, props, inserted pictures and 360 rooms), not theory.
 
-For what every button does, see the [User Guide](USER_GUIDE.md).
+For what every button does, see the [User Guide](USER_GUIDE.md). For the four-workflow Showrunner Suite, see the [Suite Guide](SUITE_GUIDE.md). The prompting is the same in both.
 
 ---
 

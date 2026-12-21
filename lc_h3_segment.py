@@ -20,6 +20,7 @@ seg_001_part.mp4 (for the final video), seg_001_tail.mp4 + seg_001_tail.wav
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -42,6 +43,7 @@ from comfy_extras.nodes_minimax_h3 import _empty_av_latent, _encode_ref_audio, _
 
 from .lc_av_media import audio_parts
 from . import lc_h3_seam_audio as _seam_audio
+from . import lc_h3_takes as _takes
 from .lc_h3_refs import REFS_TYPE, frame_look, strip_clothes, subset as _refs_subset
 from .lc_save_video import BT709_TAGS, _ffmpeg_bin, _write_wav, bt709_vf, comfy_tags, metadata_args
 
@@ -151,11 +153,12 @@ def _is_done(folder: str, index: int) -> bool:
     return os.path.exists(_seg_path(folder, index, ".json")) and os.path.exists(_seg_path(folder, index, "_part.mp4"))
 
 
-def _warn_ui(project: str, message: str):
-    """A problem the chain carries on through (the join failed): a sticky toast in the browser that queued the run."""
+def _warn_ui(project: str, message: str, title: str = "", life: int = 0):
+    """A problem the chain carries on through (the join failed): a toast in the browser that queued the run. Sticky
+    unless life (ms) is given; title replaces "<project> not joined"."""
     try:
         from server import PromptServer
-        PromptServer.instance.send_sync("lc_h3_join_failed", {"project": project, "message": message},
+        PromptServer.instance.send_sync("lc_h3_join_failed", {"project": project, "message": message, "title": title, "life": life},
                                         getattr(PromptServer.instance, "client_id", None))
     except Exception:
         pass
@@ -1353,7 +1356,7 @@ def _shot_refs(refs: dict, shot: dict, style: str, genders: dict | None = None, 
         dressed = {q["name"] for q in sub["pictures"] if q["role"] == "outfit"}
         sub["pictures"] = [{**q, "n": k + 1} for k, q in enumerate(
             q for q in sub["pictures"]
-            if not q.get("refmod") or close_angle(q["refmod"].get("angle", "")) or not (tight or q["name"] in dressed))]
+            if not q.get("refmod") or q["role"] == "outfit" or close_angle(q["refmod"].get("angle", "")) or not (tight or q["name"] in dressed))]
     # a recorded line is locked into the sound at its second, not sent as <Audio n> as well (H3 plays a fully_copy
     # reference from 0 s, so the line came out twice)
     from .lc_h3_refs import sentences as _ref_sentences
@@ -1555,6 +1558,9 @@ def _brings_people(plan: dict, i: int):
 def _cast_names(plan_or_story) -> dict:
     """{name: "man" / "woman" ...} from the story ("Daniel, a man in his forties ..."; two-word names work too:
     "Parka girl, a woman ..."). Empty when it names nobody."""
+    cast = plan_or_story.get("cast") if isinstance(plan_or_story, dict) else None
+    if isinstance(cast, list):  # LC H3 Story's plan has the cards: pets, accents and any kind of name
+        return {str(c["name"]).strip(): str(c.get("who") or "person") for c in cast if isinstance(c, dict) and str(c.get("name") or "").strip()}
     story = plan_or_story.get("story", "") if isinstance(plan_or_story, dict) else str(plan_or_story or "")
     out = {}
     for m in _NAMED.finditer(story):
@@ -1570,12 +1576,15 @@ def _solo(text: str, names: dict) -> str | None:
     # "from behind Dex, tracking alongside as they sprint" is the group seen past one of them, not a close-up of Dex
     if not cam or re.search(r"\b(both|two|three|four|them|they|couple|together|everyone|group|all)\b", cam, re.I):
         return None
-    hits = [n for n in names if re.search(rf"\b{n}\b", cam)]
+    hits = [n for n in names if re.search(rf"\b{re.escape(n)}\b", cam)]
     return hits[0] if len(hits) == 1 else None
 
 
 def _cast_path(folder: str, name: str, ext: str) -> str:
-    return os.path.join(work_dir(folder), f"cast_{re.sub(r'[^A-Za-z0-9]', '', name)}{ext}")
+    safe = re.sub(r"[^A-Za-z0-9]", "", name)
+    if not name.isascii():  # José and Jos, or two names in Japanese, are not the same person
+        safe += "_" + hashlib.sha1(name.encode("utf-8")).hexdigest()[:6]
+    return os.path.join(work_dir(folder), f"cast_{safe}{ext}")
 
 
 def _cast_size(folder: str, width: int, height: int) -> int:
@@ -1641,6 +1650,8 @@ class LCH3Segment:
         shots = plan.get("shots") or []
         if not shots:
             raise ValueError("[LC H3] The plan has no segments.")
+        if make == "redo" and int(index) > len(plan.get("shots", [])):  # it quietly redid the last one
+            raise ValueError(f"[LC H3] redo: there is no segment {int(index)}, this story has {len(plan.get('shots', []))}.")
         if make == "redo" and int(index) <= 0:  # index 0 would quietly pick the last (or next) segment
             raise ValueError("[LC H3] make is redo: set index to the segment to redo (1 and up), or use ↻ on the shot's tile in the Story board.")
         i = _resolve_index(plan, index if make == "redo" else 0)
@@ -1663,7 +1674,7 @@ class LCH3Segment:
                     old_seed = int(json.load(f).get("seed", -1))
             except Exception:
                 old_seed = -1
-            if int(seed) == old_seed:  # a fixed (or wired) seed would make the same take again
+            if int(seed) == old_seed and not getattr(self, "keep_seed", False):  # a wired seed would make the same take again
                 seed = (old_seed * 6364136223846793005 + 1442695040888963407) % (2 ** 63)
                 print(f"[LC H3] Redo segment {i}: same seed as the saved take, using {seed} so it comes out different.")
         folder = project_dir(plan["project"])
@@ -1950,7 +1961,7 @@ class LCH3Segment:
             a_lat, a_t = _encode_ref_audio(audio_vae, a["audio"])
             refs_out.append({"kind": "audio", "ref_audio_t": a_t, "audio_latent": a_lat, "lc_time_gap": memory_gap * TIME_PER_SECOND})
         locked = []
-        line_notes = []
+        line_notes, cut_lines = [], []
         for a in lock_lines:  # a recorded line the shot says: lock it in at its second
             at = _line_time(action, a.get("text", ""))
             latent = _lock_line(latent, audio_vae, a["audio"], at)
@@ -1958,6 +1969,7 @@ class LCH3Segment:
             over = at + a["audio"]["waveform"].shape[-1] / float(a["audio"]["sample_rate"]) - frame_count / FPS
             if over > 0.1:
                 line_notes.append(f"{a['name']}'s recorded line runs {over:.1f} s past the end of this shot and is cut: give the shot more seconds")
+                cut_lines.append({"k": "line", "n": a["name"], "why": f"its last {over:.1f} s: give the shot more seconds"})
         lip = shot.get("lip_line")
         if lip:  # LC H3 Lip Sync Plan: this segment's stretch of the recording, locked from its second to the end
             lp = _abs_input(str(lip.get("file", "")))
@@ -2054,7 +2066,17 @@ class LCH3Segment:
                            + [f"<Audio {x['n']}> {x['role']} {x['name']}".strip() for x in (shot_refs or {}).get("audios", [])],
                    "locked_lines": locked, "layout_from": layout_from,
                    "action": shot.get("action", ""), "start_frame": shot.get("start_frame") or None,  # the Story board's "changed since made"
-                   "from_tail_mtime": os.path.getmtime(_seg_path(folder, i - 1, "_tail.mp4")) if cont else None}
+                   "from_tail_mtime": os.path.getmtime(_seg_path(folder, i - 1, "_tail.mp4")) if cont else None,
+                   # what it belongs to and what it was made from, by name: dates and places change
+                   "shot_id": shot.get("shot_id"), "part": shot.get("part"), "made_from": {"prompt": shot.get("prompt"), "sig": shot.get("sig")}}
+        if cont:
+            segment["from_shot"] = _takes.shot_key(shots[i - 2], i - 1)
+            segment["from_tail_id"] = _takes.live_meta(folder, i - 1).get("tail_id")
+        elif shot.get("return_to") and not shot.get("start_frame") and _is_done(folder, int(shot["return_to"])):
+            segment["return_take"] = _takes.live_meta(folder, int(shot["return_to"])).get("take_id")
+        start_in = not cont and bool(shot.get("start_frame")) and os.path.exists(_abs_input(shot["start_frame"]))
+        segment["used"], segment["left_out"] = _went_in(shot, refs, shot_refs, lock_lines, cont, mem_clip is not None or mem is not None,
+                                                        start_in, cut_lines)
         segment["_plan"], segment["_refs"] = plan, refs  # for Segment Save's join and the Proof Sheet, not saved
         segment["_face_pics"] = {}  # every person's face pictures, for Segment Save's face check
         for pic in (refs or {}).get("pictures", []):
@@ -2167,7 +2189,6 @@ def _save_cast_memory(segment: dict, frames_u8: np.ndarray, wave, sr: int):
     print(f"[LC H3] Saved {name}'s memory (face and voice) from segment {segment['index']}.")
 
 
-_TAKE_FILES = (".mp4", "_part.mp4", "_tail.mp4", "_tail.wav", ".json", "_latent.safetensors", "_up.mp4")
 
 
 def _locked(folder: str) -> set:
@@ -2192,23 +2213,113 @@ def _history(folder: str, entry: dict) -> None:
     _save_json(path, hist[-50:], indent=1)
 
 
+_KIND_WORDS = {"refmod": "RefMod", "face": "face picture", "outfit": "outfit picture", "place": "place picture", "prop": "prop picture",
+               "look": "look picture", "voice": "voice", "line": "recorded line", "lora": "LoRA", "start": "start frame",
+               "end": "end frame", "memory": "face memory", "carry": "the end of the shot before"}
+_ROLE_KIND = {"face": "face", "full body": "face", "outfit": "outfit", "setting": "place", "view": "place", "layout": "place", "prop": "prop",
+              "voice": "voice", "line": "line"}
+
+
+def left_out_words(items: list) -> str:
+    """"LoRA x.safetensors (isn't in models/loras), Anika's voice (the file is missing)"."""
+    out = []
+    for x in items:
+        word, name = _KIND_WORDS.get(x.get("k"), str(x.get("k"))), str(x.get("n") or "").strip()
+        if x.get("k") == "lora":
+            what = f"LoRA {os.path.basename(name.replace(chr(92), '/'))}"
+        elif x.get("k") in ("place", "prop"):
+            what = f"the picture of {name}" if name else f"the {word}"
+        else:
+            what = f"{name}'s {word}" if name else f"the {word}"
+        out.append(what + (f" ({x['why']})" if x.get("why") else ""))
+    return ", ".join(out)
+
+
+def _went_in(shot: dict, refs: dict | None, shot_refs: dict | None, lock_lines: list, cont: bool, memory: bool,
+             start: bool, notes: list) -> tuple:
+    """(used, left out) for one take, for the Story board's tile: what H3 really got, and what the cards have for this
+    shot that didn't get there (a file that's gone, a recording whose words the shot doesn't say)."""
+    used, seen = [], set()
+
+    def add(k, n=""):
+        n = str(n or "").strip()
+        if (k, n.lower()) not in seen:
+            seen.add((k, n.lower()))
+            used.append({"k": k, "n": n})
+
+    if cont:
+        add("carry")
+    for p in (shot_refs or {}).get("pictures", []):
+        kind = "refmod" if p.get("refmod") and p["role"] in ("face", "full body") else _ROLE_KIND.get(p["role"], "look")
+        add(kind, p.get("name") or (p.get("note") if p.get("id") == "scene" else ""))
+    for a in (shot_refs or {}).get("audios", []):
+        add("voice", a.get("name"))
+    for a in lock_lines:
+        add("line", a.get("name"))
+    if shot.get("lip_line"):
+        add("line")
+    if memory:
+        add("memory")
+    if start:
+        add("start")
+    if shot.get("end_frame"):
+        add("end")
+
+    lost = []
+    action = str(shot.get("action") or "")
+    speaks = bool(_SPOKEN.search(action))
+    place = _norm_words(re.sub(r"^(the|a|an)\s+", "", str(shot.get("place_name") or ""), flags=re.I))
+    line_id = f"{shot.get('shot_id')}_line"
+    for m in (refs or {}).get("missing", []):
+        role, name = m.get("role"), str(m.get("name") or "")
+        if role == "line":
+            hit = m.get("id") == line_id and speaks
+        elif cont or shot.get("subject") == "nobody":  # a rolling shot takes people and place from the frames before it
+            hit = False
+        elif role in ("face", "full body", "outfit", "voice"):
+            alone = shot.get("subject")
+            hit = _mentions(action, name) and alone in (None, "", "everyone", name) and (role != "voice" or speaks)
+            if role == "outfit" and "outfits" in shot:
+                hit = hit and m.get("id") in (shot.get("outfits") or [])
+        elif role in ("setting", "layout"):
+            hit = bool(place) and place == _norm_words(re.sub(r"^(the|a|an)\s+", "", name, flags=re.I)) and shot.get("room") is not False
+        elif role == "view":
+            hit = bool(name) and name.strip().lower() == str(shot.get("view_name") or "").strip().lower()
+        elif role == "prop":
+            hit = _prop_named(action, {"name": name, "note": m.get("note")})
+        else:
+            hit = False
+        if hit:
+            lost.append({"k": _ROLE_KIND.get(role, "look"), "n": name, "why": m.get("why") or "the file is missing"})
+    if not lock_lines and shot.get("shot_id") and any(a.get("id") == line_id for a in (refs or {}).get("audios", [])) and speaks:
+        who = next((a.get("name") for a in refs["audios"] if a.get("id") == line_id), "")
+        lost.append({"k": "line", "n": who, "why": "the shot says other words"})
+    if shot.get("start_frame") and not cont and not start:
+        lost.append({"k": "start", "n": "", "why": "the file is missing"})
+    lost += notes
+    return used, lost
+
+
+def take_used(meta: dict) -> tuple:
+    """(used, left out) of a saved take. A take from before this was kept: read from its reference list."""
+    if "used" in meta or "left_out" in meta:
+        return list(meta.get("used") or []), list(meta.get("left_out") or [])
+    used = [{"k": "carry", "n": ""}] if meta.get("mode") == "CONTINUE" else []
+    for r in meta.get("refs") or []:
+        m = re.match(r"<(?:Picture|Audio) \d+> (full body|face|outfit|setting|view|layout|prop|voice|line|look|composition)\b ?(.*)", str(r))
+        if m:
+            x = {"k": _ROLE_KIND.get(m.group(1), "look"), "n": m.group(2).strip()}
+            if x not in used:
+                used.append(x)
+    used += [{"k": "line", "n": str(t).split(" at ")[0]} for t in meta.get("locked_lines") or []]
+    if meta.get("memory"):
+        used.append({"k": "memory", "n": ""})
+    if meta.get("start_frame"):
+        used.append({"k": "start", "n": ""})
+    return used, []
+
+
 SHOT_PICTURES_OK = 4  # more than this in one shot: the Proof Sheet tags it
-
-
-def _keep_take(folder: str, i: int, move: bool = False) -> str:
-    """Put a saved segment's files in takes/ as seg_00N_takeK (copied, or moved so the segment counts as not made
-    yet). Returns the take's name."""
-    takes = os.path.join(folder, "takes")
-    os.makedirs(takes, exist_ok=True)
-    k = 1
-    while os.path.exists(os.path.join(takes, f"seg_{i:03d}_take{k}.mp4")):
-        k += 1
-    for suf in _TAKE_FILES:
-        src = _seg_path(folder, i, suf)
-        if os.path.exists(src):
-            dst = os.path.join(takes, f"seg_{i:03d}_take{k}{suf}")
-            shutil.move(src, dst) if move else shutil.copy2(src, dst)
-    return f"seg_{i:03d}_take{k}"
 
 
 def _redo(segment: dict) -> str:
@@ -2217,8 +2328,10 @@ def _redo(segment: dict) -> str:
     folder, i = segment["folder"], segment["index"]
     if not _is_done(folder, i):
         return ""
-    take = _keep_take(folder, i)
-    note = f" | redo: old take kept as takes/{take}"
+    shots = (segment.get("_plan") or {}).get("shots") or []
+    shot_at = lambda k: shots[k - 1] if k <= len(shots) else {}
+    take = _takes.put_away(folder, i, shot_at(i))
+    note = f" | redo: the old one is kept as take {take} (🎞 on its tile)"
     aside = []
     if os.path.exists(_seg_path(folder, i, "_up.mp4")):  # the old upscale is of the old take: make it again
         try:
@@ -2237,7 +2350,7 @@ def _redo(segment: dict) -> str:
             if k in locked:  # a locked segment stays (it shows yellow: made from the old ending)
                 note += f" | segment {k} is locked, so it was kept"
                 break
-            aside.append([k, _keep_take(folder, k, move=True)])
+            aside.append([k, _takes.put_away(folder, k, shot_at(k), move=True)])
             nxt.append(k)
             k += 1
         if nxt:
@@ -2249,9 +2362,26 @@ def _redo(segment: dict) -> str:
 
 def _write_segment(segment: dict, frames_u8: np.ndarray, wave, sr: int, crf: int) -> str:
     """Write one segment's files (preview, part, tail, json with the face and color checks). Returns the info line."""
-    folder, i, ovl = segment["folder"], segment["index"], segment["overlap_frames"]
+    folder, ovl = segment["folder"], segment["overlap_frames"]
     os.makedirs(folder, exist_ok=True)
+    i = _takes.place_now(folder, segment)
+    gone = not i  # taken out of the story while it rendered: made under a spare number, then parked with its shot
+    if gone:
+        i = 999
+    if i != segment["index"]:  # the list changed while it rendered: the take goes to its shot, not to its old place
+        print(f"[LC H3] Segment {segment['index']}'s shot " + ("was taken out" if gone else f"is segment {i} now") + ": its take is kept with it.")
+        segment["index"] = i
+        segment["_plan"] = _load_json(os.path.join(folder, "plan.json")) or segment.get("_plan")
+        segment["count"] = len((segment["_plan"] or {}).get("shots") or []) or segment["count"]
+    was = _takes.live_meta(folder, i) if _is_done(folder, i) else {}
     redo_note = _redo(segment)
+    segment["take"] = _takes.next_number(folder, _takes.shot_key(segment, i))
+    segment["take_id"] = _takes.new_id()
+    # a repair lands on the old ending, so it keeps that ending's name: the shot after it still joins
+    segment["tail_id"] = (was.get("tail_id") if segment.get("pinned_end") else None) or _takes.new_id()
+    new_lat = segment.get("_latent_new")
+    if new_lat and os.path.exists(new_lat):  # only now: _redo has just put the old take away with its own latent
+        os.replace(new_lat, _seg_path(folder, i, "_latent.safetensors"))
     n = frames_u8.shape[0]
     per_frame = sr / FPS if sr else 0
 
@@ -2272,6 +2402,8 @@ def _write_segment(segment: dict, frames_u8: np.ndarray, wave, sr: int, crf: int
             with open(nxt, encoding="utf-8") as f:
                 meta = json.load(f)
             meta["from_tail_mtime"] = os.path.getmtime(_seg_path(folder, i, "_tail.mp4"))
+            if not was.get("tail_id"):
+                meta["from_tail_id"] = segment["tail_id"]
             made_t = os.path.getmtime(nxt)  # the Story board dates a take by its json: keep segment i + 1's date
             _save_json(nxt, meta, indent=1, ensure_ascii=False)
             os.utime(nxt, (made_t, made_t))
@@ -2318,8 +2450,11 @@ def _write_segment(segment: dict, frames_u8: np.ndarray, wave, sr: int, crf: int
     if face is not None and pic_refs is not None:
         face["against"] = "picture"
     meta = {**{k: v for k, v in segment.items() if not k.startswith("_")}, "decoded_frames": n, "part_frames": n - start, "look": _look(frames_u8[n - ovl:]),
-            "face": face, "saved": time.strftime("%Y-%m-%d %H:%M:%S")}
+            "face": face, "settings": segment.get("_settings") or [], "saved": time.strftime("%Y-%m-%d %H:%M:%S")}
     _save_json(_seg_path(folder, i, ".json"), meta, indent=1, ensure_ascii=False)
+    if gone:
+        no = _takes.put_away(folder, i, segment, move=True, parked=True)
+        return f"This shot was taken out of the story while it rendered. Its take is kept (take {no}) and comes back with the shot."
 
     info = f"Saved segment {i} of {segment['count']} ({n - start} new frames) to {folder}"
     if face and i > 1 and face.get("match") is None:
@@ -2370,10 +2505,11 @@ class LCH3SegmentSave:
         if not getattr(latent, "is_nested", False):
             raise ValueError("[LC H3] Segment Save expects a MiniMax H3 AV latent.")
         video_lat, audio_lat = latent.unbind()[:2]
-        # the sampler's own latent, for LC H3 Upscale later (it works from the latent, not the mp4)
+        # the sampler's own latent, for LC H3 Upscale later (it works from the latent, not the mp4). Under its own name
+        # until the old take is kept: written over the old one first, a kept take got the new take's latent
         os.makedirs(segment["folder"], exist_ok=True)
-        comfy.utils.save_torch_file({"video": video_lat.contiguous().cpu(), "audio": audio_lat.contiguous().cpu()},
-                                    _seg_path(segment["folder"], segment["index"], "_latent.safetensors"))
+        segment["_latent_new"] = _seg_path(segment["folder"], segment["index"], "_latent_new.safetensors")
+        comfy.utils.save_torch_file({"video": video_lat.contiguous().cpu(), "audio": audio_lat.contiguous().cpu()}, segment["_latent_new"])
         images = vae.decode(video_lat)
         if images.ndim == 5:
             images = images.reshape(-1, *images.shape[-3:])
@@ -2387,6 +2523,9 @@ class LCH3SegmentSave:
                 audio = {"waveform": torch.from_numpy(wave).unsqueeze(0), "sample_rate": sr}
 
         frames_u8 = (images.clamp(0, 1) * 255.0).round().to(torch.uint8).cpu().numpy()
+        from .lc_h3_project_settings import settings_of
+
+        segment["_settings"] = settings_of(prompt)  # same dict: _write_segment updates index/_plan for the caller
         info = _write_segment(segment, frames_u8, wave, sr, crf)
         print(f"[LC H3] {info}")
         video, seams, failed = "", "", ""
@@ -2407,6 +2546,7 @@ class LCH3SegmentSave:
             final = os.path.join(segment["folder"], f"{os.path.basename(segment['folder'])}.mp4")  # top of the project
             try:
                 shutil.copy2(video, final)
+                _takes.note_joined(segment["folder"], plan)
                 seams = f"🎬 Finished movie: {final}" + (NL + NL + seams if seams else "")
             except OSError as exc:  # e.g. the old movie is open in a player
                 failed = f"NOT COPIED: the finished movie {final} was not updated (is it open in a player?): {exc}"
@@ -2571,7 +2711,8 @@ class LCH3Assemble:
                 held_v = frames[body_end - held_pre:] if keep else None
                 held_a = aud[:, int(round(body_end * spf)):int(round(n * spf))] if keep else None
             enc.stdin.close()
-            enc.wait()
+            if enc.wait():
+                raise RuntimeError(f"ffmpeg could not write the movie (error {enc.returncode}). Is the disk full?")
             wav = os.path.join(tmp, "a.wav")
             full_audio = np.concatenate(audio_out, axis=1)
             _write_wav(wav, full_audio, sr)
@@ -2616,8 +2757,7 @@ class LCH3Assemble:
         stale = []
         for s_ in segs:
             prev_tail = _seg_path(folder, s_["index"] - 1, "_tail.mp4")
-            made_from = s_.get("from_tail_mtime")
-            if s_["mode"] == "CONTINUE" and made_from and os.path.exists(prev_tail) and abs(os.path.getmtime(prev_tail) - made_from) > 1:
+            if s_["mode"] == "CONTINUE" and not _takes.joins(_takes.live_meta(folder, s_["index"] - 1), prev_tail, s_):
                 stale.append(s_["index"])
         # drift check: each segment's ending vs the ending of the segment its scene started with
         looks = {s["index"]: s for s in segs if s.get("look")}

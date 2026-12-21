@@ -93,7 +93,7 @@ def face_frame(img):
         det = None
     if det is None:
         return img, False
-    rgb = (img[0].clamp(0, 1).numpy() * 255).astype(np.uint8)
+    rgb = (img[0].clamp(0, 1).cpu().numpy() * 255).astype(np.uint8)
     H, W = rgb.shape[:2]
     det.setInputSize((W, H))
     _, faces = det.detect(np.ascontiguousarray(rgb[..., ::-1]))
@@ -341,7 +341,7 @@ def _font(size):
 def _wave_tile(audio, w=260, h=150):
     tile = Image.new("RGB", (w, h), (30, 34, 40))
     d = ImageDraw.Draw(tile)
-    x = audio["waveform"][0].mean(0).numpy()
+    x = audio["waveform"][0].mean(0).cpu().numpy()
     if x.size:
         step = max(1, x.size // w)
         peaks = np.abs(x[: step * w].reshape(-1, step)).max(1) if x.size >= w else np.abs(x)
@@ -406,7 +406,13 @@ def build(references, max_edge=2048):
     if not isinstance(items, list):  # valid JSON but not {"items": [...]}
         raise ValueError("[LC H3] Reference Assembler: the list is not valid. Undo the last change, or delete the node and add a new one.")
     pictures, audios, warn = [], [], []
+    missing = []  # cards whose file is gone or can't be read: LC H3 Make says so on the take
     seen = set()
+
+    def lost(it, role, why):
+        missing.append({"id": str(it.get("id") or ""), "role": role, "name": str(it.get("name", "")).strip(),
+                        "note": str(it.get("note", "")), "file": str(it.get("file") or ""), "why": why})
+
     for k, it in enumerate([x for x in items if isinstance(x, dict)]):
         kind = it.get("kind", "image")
         role = str(it.get("role") or "")
@@ -424,7 +430,7 @@ def build(references, max_edge=2048):
             from .lc_h3_refmod import preview_image, refmod_path
             name = str(it.get("name", "")).strip()
             if not refmod_path(rm.get("file")):
-                warn.append(f"{_cap(name) or label}: RefMod {rm.get('file')} isn't in models/refmods.")
+                warn.append(f"{_cap(name) or label}: RefMod {rm.get('file')} isn't there.")
                 continue
             base = {"id": str(it.get("id") or k), "role": role, "name": name, "note": str(it.get("note", "")),
                     "file": "", "refmod": dict(rm)}
@@ -435,6 +441,7 @@ def build(references, max_edge=2048):
             continue
         if not _path(file):
             warn.append(f"{label}: the file is missing. Add it again.")
+            lost(it, role, "the file is missing")
             continue
         if (file, json.dumps(it.get("crop")), json.dumps(it.get("trim"))) in seen:
             warn.append(f"{label}: the same file is in the list twice.")
@@ -459,6 +466,7 @@ def build(references, max_edge=2048):
                     img = face_frame(img)[0]
             except Exception as e:
                 warn.append(f"{label}: could not be read ({e}).")
+                lost(it, role, "the file can't be read")
                 continue
             pictures.append({**base, "n": len(pictures) + 1, "image": img})
         else:
@@ -473,6 +481,7 @@ def build(references, max_edge=2048):
                 aud = load_audio(file, it.get("trim"))
             except Exception as e:
                 warn.append(f"{label}: could not be read ({e}).")
+                lost(it, role, "the file can't be read")
                 continue
             secs = aud["waveform"].shape[-1] / aud["sample_rate"]
             if role == "voice" and not (2.0 <= secs <= 15.5):
@@ -482,7 +491,7 @@ def build(references, max_edge=2048):
         warn.append(f"{len(pictures)} pictures: H3 reads 9 at most per shot. Each shot only sends the ones it names, so keep any one shot to 9 or fewer.")
     if len([a for a in audios if a["role"] == "voice"]) > MAX_AUDIOS:
         warn.append(f"More than {MAX_AUDIOS} voices: H3 reads 3 audio clips per shot at most.")
-    refs = {"version": 2, "pictures": pictures, "audios": audios}
+    refs = {"version": 2, "pictures": pictures, "audios": audios, "missing": missing}
     for name, r in people(refs).items():
         if not r.get("face") and (r.get("full body") or r.get("outfit")):
             warn.append(f"{_cap(name)}: no face picture. A face close-up holds a face far better than a full body.")

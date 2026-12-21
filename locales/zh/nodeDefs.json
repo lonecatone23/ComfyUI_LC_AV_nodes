@@ -634,6 +634,9 @@
       },
       "prompt_format": {
         "tooltip": "sections：H3 训练时用的布局（description / soundscape / non_diegetic_music: N/A，对白写成 <d>[English] ... </d>，以及记忆用的参考块）。plain：风格 + 动作文字。"
+      },
+      "fixed_seed": {
+        "tooltip": "0 = 每个镜头、每次重做都用新的随机种子。其他数字：所有镜头都用这个种子，重做也一样，方便只改一处来比较。take 的种子显示在 Make 的 info 里。"
       }
     },
     "outputs": {
@@ -658,7 +661,7 @@
         "tooltip": "图像模型的 VAE：空 latent 会按它来生成。"
       },
       "kind": {
-        "tooltip": "cast card：根据 look 生成的正面头像，纯灰背景。cast card + outfit：头像加上穿着服装的全身像（来自卡片的 outfit notes），一次运行填满 cast card 的两个格子。cast outfit：只生成 👗 服装图。outfit：隐形人台上的一套换装，纯灰背景。place：空房间。360 panorama：整个房间的全景（2:1），用于 🌐 格子。prop：单独的物件，纯灰背景。"
+        "tooltip": "cast card：根据 look 生成的人物，穿白色背心的腰部以上照片，纯灰背景。cast card + outfit：头像加上穿着服装的全身像（来自卡片的 outfit notes），一次运行填满 cast card 的两个格子。cast outfit：只生成 👗 服装图。outfit：隐形人台上的一套换装，纯灰背景。place：空房间。360 panorama：整个房间的全景（2:1），用于 🌐 格子。prop：单独的物件，纯灰背景。"
       },
       "name": {
         "tooltip": "演员、服装、地点或道具卡片。留空 = 第一张。"
@@ -2098,6 +2101,119 @@
       },
       "images": {
         "tooltip": "视频画面。留空则只用提示词生成声音。"
+      }
+    }
+  },
+  "LCH3Project": {
+    "description": "选择整个工作流保存到的项目：从列表里选，或 ➕ new project。列出 output/LC_H3，最新的在前。",
+    "inputs": {
+      "project": {
+        "tooltip": "你的 Showrunner 项目，最新的在前。选一个，所有东西都存进它的文件夹。➕ new project 用下面的名字新建一个。📂 No project：工作流单独运行，保存到 output/LC_H3/_No project。"
+      },
+      "new_name": {
+        "tooltip": "仅限 ➕ new project：新项目的名字。已经是项目的名字会直接打开它。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "项目名，给每个 📁 project 输入用（RefMod Maker、Load Video、Project Path ...）。"
+      }
+    }
+  },
+  "LCH3ProjectPath": {
+    "description": "Showrunner Suite 工作流的保存位置：在 output/LC_H3/<project>/ 里，以项目命名。和 Story 面板用同样的文件夹规则，所以特殊字符会落到同一个文件夹。",
+    "inputs": {
+      "project": {
+        "tooltip": "Showrunner 项目名（📁 project 框）。"
+      },
+      "folder": {
+        "tooltip": "项目里的一个文件夹（voices、lines、cast/Anika ...）。留空 = 项目文件夹本身，和影片放在一起。"
+      },
+      "name": {
+        "tooltip": "加在项目名后面：final -> <project>_final_00001。留空 = 只用项目名。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "接到保存节点的 filename_prefix。"
+      },
+      "1": {
+        "tooltip": "项目名，按文件夹的写法。"
+      },
+      "2": {
+        "tooltip": "只有文件夹（LC_H3/<project>/<folder>），给文件夹节点用。"
+      }
+    }
+  },
+  "LCH3ProjectMovie": {
+    "description": "从项目文件夹里选出要完成的影片：Make 的草稿，或 SR Redo 做的更新的重做。成片（<project>_final）永远不会被选中。",
+    "inputs": {
+      "project": {
+        "tooltip": "Showrunner 项目名。"
+      },
+      "draft": {
+        "tooltip": "LC H3 Make 的视频：Make 先运行，所以它查看之前新草稿已经在文件夹里了。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "最新的影片：草稿，或更新的那次重做。"
+      }
+    }
+  },
+  "LCH3ProjectSettings": {
+    "description": "把这次运行用到的东西（模型、文本编码器、VAE、LoRA、采样器、调度器、步数 ...）记到项目文件夹：settings/<workflow>.json 和 settings/history.jsonl。只记录和显示。",
+    "inputs": {
+      "project": {
+        "tooltip": "Showrunner 项目名（📁 project 框）。留空 = 只显示列表，不保存。"
+      },
+      "workflow": {
+        "tooltip": "这是哪个工作流（showrunner、redo、voice、refmod ...）。每个都有自己的设置文件。"
+      },
+      "save": {
+        "tooltip": "every run：文件总是最新一次运行（SR Showrunner）。first run only：只写一次，永不替换（SR RefMod Maker）。never：什么都不写，节点把这个工作流和 Showrunner 的运行做比较（SR Redo、SR Voice Studio）。"
+      },
+      "after": {
+        "tooltip": "可选：把任意输出接到这里，让它在那个节点运行之后再保存。"
+      },
+      "metadata": {
+        "tooltip": "LC Save Metadata 的 metadata：提示词、种子、步数、cfg、采样器、调度器、尺寸和模型，和图片保存的完全一样。"
+      },
+      "optimizer": {
+        "tooltip": "LC Model Optimizer 的摘要：真正加载的文件（★ Recommended 已解析）和用到的加速。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "这次运行用到的模型和设置列表。"
+      }
+    }
+  },
+  "LCH3StorySuite": {
+    "description": "Showrunner Suite 用的 LC H3 Story。项目来自 LC H3 Project 📁：在那里选一个，它的故事就载入这里。面板会自动保存到 output/LC_H3/<project>/，文件夹里有故事用到的所有东西的副本，所以这个文件夹就是整个项目。旧 Story 节点做的项目第一次打开时会被转换（旧的 story.json 保存为 story_before_suite.json）。",
+    "inputs": {
+      "story": {
+        "tooltip": "演员、地点和镜头，JSON 格式。在节点上填写。"
+      },
+      "max_shot_seconds": {
+        "tooltip": "这台机器一次渲染的最长镜头。更长的镜头分段做，每段接着上一段。"
+      },
+      "project": {
+        "tooltip": "来自 LC H3 Project 📁。在那里选一个项目，它的故事就载入这里；➕ new project 从空白面板开始。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "给 LC H3 Make：每个镜头一段。"
+      },
+      "1": {
+        "tooltip": "演员和地点的图片、嗓音和录好的台词，给 LC H3 Make 的 refs。"
+      },
+      "2": {
+        "tooltip": "项目文件夹名。"
+      },
+      "3": {
+        "tooltip": "要修的地方。全部没问题时为空。"
       }
     }
   }

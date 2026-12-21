@@ -25,7 +25,7 @@ import folder_paths
 
 from .lc_h3_refmod import members as _rm_members
 from .lc_h3_refs import REFS_TYPE, build as _build_refs, frame_look, inside_comfy, outfit_name, strip_clothes
-from .lc_h3_segment import FPS, PLAN_TYPE, _is_done, _seg_path, project_dir, project_size, work_dir
+from .lc_h3_segment import FPS, PLAN_TYPE, _is_done, _seg_path, left_out_words, project_dir, project_size, take_used, work_dir
 
 NODE_ID = "LCH3Story"
 NODE_DISPLAY_NAME = "LC H3 Story (BETA) 🎬"
@@ -251,6 +251,32 @@ def _view_path(story: dict, shot: dict, place: dict, v: dict) -> str:
     return out
 
 
+def room_views_from_360(project: str, place: dict) -> list:
+    """🧭 The three other sides of the room, cut from the place's 360 (90, 180 and 270 degrees from where the wide shot
+    faces), saved as pictures in input/lc_h3_refs/<project>/ -> picture slots for the place's room_views."""
+    pano = _pic_abs(place.get("panorama"))
+    if not pano or not os.path.isfile(pano):
+        raise ValueError("Add the place's 🌐 360 first.")
+    fr = place.get("front") or {}
+    try:
+        yaw0 = float(fr.get("yaw") or 0)
+        pitch = float(fr.get("pitch") if fr.get("pitch") not in (None, "") else -1)
+        fov = min(90.0, float(fr.get("fov") or 80))
+    except (TypeError, ValueError):
+        yaw0, pitch, fov = 0.0, -1.0, 80.0
+    safe = re.sub(r"[^A-Za-z0-9 _.-]", "_", str(project or "story"))
+    sub = "lc_h3_refs/" + (safe if safe.replace(" ", "").replace(".", "") else "story")
+    folder = os.path.join(folder_paths.get_input_directory(), sub)
+    os.makedirs(folder, exist_ok=True)
+    stem = re.sub(r"[^A-Za-z0-9_-]", "_", str(place.get("name") or "place").strip()) or "place"
+    out = []
+    for turn in (90, 180, 270):
+        name = f"{stem}_angle_{turn}.png"
+        cut_view(pano, (yaw0 + turn + 180) % 360 - 180, pitch, fov).save(os.path.join(folder, name))
+        out.append({"type": "input", "subfolder": sub, "filename": name})
+    return out
+
+
 def _is_pano_pic(place: dict) -> bool:
     """The place's own picture is a 360 panorama (no picture, the panorama file itself, or a 2:1 image)."""
     pic = place.get("picture")
@@ -286,7 +312,7 @@ def _with_auto_views(story: dict) -> dict:
         wheres.append(where_now)
     for i, s in enumerate(shots):
         place = _place(story, wheres[i])
-        if _shot_view(s, place) or not (place and _pic_file(place.get("panorama"))):
+        if _shot_view(s, place) or not (place and _pic_file(place.get("panorama"))) or any(_pic_file(x) for x in place.get("room_views") or []):
             continue
         if (s.get("framing") or "wide shot") not in TIGHT:
             # a wide cut whose place picture is itself a 360 panorama gets the front view, flat: H3 copied the panorama's
@@ -351,6 +377,12 @@ def shot_loras(shot: dict) -> list:
         if name and st:
             out.append({"lora": name, "strength": round(st, 3)})
     return out
+
+
+def _has_lora(name: str) -> bool:
+    from .lc_h3_project_io import _has_lora as has
+
+    return has(name)
 
 
 def cut_views(story: dict) -> list:
@@ -498,7 +530,9 @@ def _shot_seconds(shot: dict, max_s: float) -> tuple:
             sec = max(DEFAULT_SECONDS, 0.08 * acts + 1.2)
         if typed:
             sec = max(sec, max(t for t, _ in typed) + 1.0)
-        sec = min(sec, max_s)
+        # a line longer than one part is said over several parts (build_plan), never cut off at max_shot_seconds
+        sec = max(min(sec, max_s), LINE_LEAD + _say_seconds(shot, _clean_line(shot.get("line"))) + LINE_TAIL) if line_need and not _rec(shot) \
+            else min(sec, max_s)
     else:
         if sec < MIN_SECONDS:
             warn.append(f"⚠️ {sec:g} s is too short for H3, made at {MIN_SECONDS:g} s.")
@@ -506,6 +540,11 @@ def _shot_seconds(shot: dict, max_s: float) -> tuple:
         if line_need and sec < line_need:
             warn.append(f"⚠️ The line needs about {line_need:.1f} s, so the shot is stretched from {sec:g} s to fit it.")
             sec = line_need
+    if _rec(shot) and line_need and LINE_LEAD + line_need - 1.2 > max_s + 0.05:
+        rec_s = line_need - 1.2
+        warn.append(f"🛑 The recorded line is {rec_s:.1f} s and a shot is {max_s:g} s at most: the end is cut off. "
+                    + (f"Set max_shot_seconds to {math.ceil(rec_s + LINE_LEAD)}, or split" if rec_s + LINE_LEAD <= 30 else "Split")
+                    + " the recording over two shots.")
     return round(sec, 2), warn
 
 
@@ -621,12 +660,74 @@ def _shot_text(story: dict, shot: dict, place: dict | None, span: float, offset:
     return (f"{head}\n\n{body}\n{sound}" if head else f"{body}\n{sound}"), warn
 
 
-def _split_beats(beats: list, total: float, part_s: float, ovl_s: float) -> list:
-    """A shot longer than max_shot_seconds: [(start, end, beats)] parts; a quoted line is never cut in two (its beat
-    moves to the part it starts in, and that part ends after it)."""
-    parts, start = [], 0.0
+def _quote_s(beat: str) -> float:
+    """About how long the quoted words in a beat take to say."""
+    return sum(_line_seconds(q) for q in _QUOTE_RE.findall(beat))
+
+
+def _split_line(t: float, beat: str, room: float) -> list:
+    """One beat whose line is too long for a part -> several, cut between sentences (else at a comma, else between
+    words), each with the speaker's name so H3 knows who carries on."""
+    m = _QUOTE_RE.search(beat)
+    if not m:
+        return [(t, beat)]
+    bits = []
+    for sentence in re.split(r"(?<=[.!?…])\s+", m.group(1).strip()):
+        if _line_seconds(sentence) <= room:
+            bits.append(sentence)
+            continue
+        for clause in re.split(r"(?<=[,;:])\s+", sentence):
+            words = clause.split()
+            n = math.ceil(len(words) / max(1, int(room * WORDS_PER_SECOND)))  # even pieces: no last word left on its own
+            bits += [" ".join(words[k * len(words) // n:(k + 1) * len(words) // n]) for k in range(n)]
+    says = []
+    for b in bits:  # as much as fits in each
+        if says and _line_seconds(says[-1] + " " + b) <= room:
+            says[-1] += " " + b
+        else:
+            says.append(b)
+    if len(says) < 2:
+        return [(t, beat)]
+    head = beat[:m.start()]
+    who = re.search(r"([A-Z][\w'-]*(?: [a-z][\w'-]*)?) says( in an off-screen voiceover)?\b", head)
+    again = f"{who.group(1)} says{who.group(2) or ''}: " if who else head
+    out = []
+    for k, w in enumerate(says):
+        out.append((round(t, 2), (head if k == 0 else again) + f'"{w}"' + (beat[m.end():] if k == len(says) - 1 else "")))
+        t += _line_seconds(w) + 0.2
+    return out
+
+
+def _split_beats(beats: list, total: float, part_s: float, ovl_s: float, recorded: bool = False) -> list:
+    """A shot longer than max_shot_seconds: [(start, end, beats)] parts. A line that would run over the end of a part
+    starts the next one instead, and a line longer than a part is said over several. A recorded line stays whole."""
+    beats, parts, start = list(beats), [], 0.0
+    later = part_s - ovl_s  # what a part after the first adds
+    room = max(later - MIN_SECONDS - LINE_TAIL, later * 0.5)
+
+    def split(k):
+        """Beat k said over several; the pauses between them push everything after it (and the end) back."""
+        nonlocal beats, total
+        t, b = beats[k]
+        new = _split_line(t, b, room)
+        more = new[-1][0] + _quote_s(new[-1][1]) - t - _quote_s(b)
+        beats = beats[:k] + new + [(round(t2 + more, 2), b2) for t2, b2 in beats[k + 1:]]
+        total = round(max(total + more, new[-1][0] + _quote_s(new[-1][1]) + LINE_TAIL), 2)
+        return len(new) > 1
+
+    if not recorded:
+        for k in range(len(beats) - 1, -1, -1):
+            if _quote_s(beats[k][1]) > later - LINE_TAIL - 0.3:
+                split(k)
     while start < total - 0.05:
-        end = min(total, start + (part_s if not parts else part_s - ovl_s))
+        end = min(total, start + (part_s if not parts else later))
+        k = -1 if recorded else next((k for k, (t, b) in enumerate(beats) if start <= t < end and _quote_s(b) and t + _quote_s(b) > end + 0.05), -1)
+        if k >= 0:
+            at = beats[k][0] - 0.2
+            if at - start + (ovl_s if parts else 0.0) >= MIN_SECONDS:  # a rolling part is longer by what it carries over
+                end = round(at, 2)
+            elif split(k):
+                continue
         parts.append([start, end, []])
         start = end
     for t, b in beats:
@@ -635,27 +736,53 @@ def _split_beats(beats: list, total: float, part_s: float, ovl_s: float) -> list
     return parts
 
 
-def _sig(story: dict, seg: dict, shot: dict, place: dict | None) -> str:
+def _namer(story: dict):
+    """How a signature names a file: the project's own copies go by the name they were copied from."""
+    from .lc_h3_project_files import origin
+
+    folder = project_dir(str(story.get("project") or "untitled"))
+    return lambda f: origin(folder, f)
+
+
+def _sig(story: dict, seg: dict, shot: dict, place: dict | None, name=None) -> str:
     """What else goes into a take besides its prompt: the pictures and voices of the people it names, its 360 angle
     and its start / end frames. A take made from another signature is "changed since made"."""
     text = seg.get("action", "")
     bits = []
+    name = name or _namer(story)
+
+    def swapped(pic, what):
+        """The room, clothes and props were never part of a signature (older takes don't have them). One you swapped for a
+        newer file is."""
+        f = name(_pic_file(pic))
+        if "#" in f:
+            bits.append(f"{what}:{f}")
+
     for c in story.get("cast", []):
         nm = str(c.get("name") or "").strip()
         if nm and re.search(rf"\b{re.escape(nm)}\b", text, re.I):
             crop = (c.get("picture") or {}).get("crop")
             rm = str(c.get("refmod") or "").strip()
-            bits.append(f"{nm}:{_pic_file(c.get('picture'))}:{_pic_file(c.get('voice'))}" + (f":crop{crop}" if crop else "")
-                        + (f":refmod:{rm}" if rm else ""))
+            bits.append(f"{nm}:{name(_pic_file(c.get('picture')))}:{name(_pic_file(c.get('voice')))}" + (f":crop{crop}" if crop else "")
+                        + (f":refmod:{name(rm)}" if rm.replace("\\", "/").startswith("LC_H3/") else f":refmod:{rm}" if rm else ""))
+            swapped(c.get("outfit_picture"), "dress")
+    for r in story.get("props", []) or []:
+        nm = str(r.get("name") or "").strip()
+        if nm and re.search(rf"\b{re.escape(nm)}\b", text, re.I):
+            swapped(r.get("picture"), "prop")
+    for pic in [(place or {}).get("picture"), *((place or {}).get("anchors") or [])]:
+        swapped(pic, "room")
+    for pic in ((place or {}).get("room_views") or [])[:3]:
+        swapped(pic, "room")
     if _rec(shot):
-        bits.append(f"line:{_pic_file(_rec(shot))}")
+        bits.append(f"line:{name(_pic_file(_rec(shot)))}")
     v = _shot_view(shot, place)
     if v:
-        bits.append(f"view:{_pic_file(place.get('panorama'))}:{v['yaw']}:{v['pitch']}:{v['fov']}")
+        bits.append(f"view:{name(_pic_file(place.get('panorama')))}:{v['yaw']}:{v['pitch']}:{v['fov']}")
     if seg.get("part", 1) == 1 and _pic_file(shot.get("start")):
-        bits.append(f"start:{_pic_file(shot.get('start'))}")
+        bits.append(f"start:{name(_pic_file(shot.get('start')))}")
     if seg.get("part", 1) == seg.get("parts", 1) and _pic_file(shot.get("end")):
-        bits.append(f"end:{_pic_file(shot.get('end'))}")
+        bits.append(f"end:{name(_pic_file(shot.get('end')))}")
     return "|".join(bits)
 
 
@@ -671,7 +798,12 @@ def changed_since_made(folder: str, disk: dict, now: dict | None = None) -> set:
     """Segment numbers (of the saved plan) whose take was made from other text or pictures than the cards have now
     (`now`: a fresh plan of the cards on screen; else the saved plan itself). A take made after the plan was saved
     was made from that plan."""
-    cur = {_shot_key(s): s for s in (now or disk).get("shots", [])}
+    from . import lc_h3_takes as takes
+
+    here = (now or disk).get("shots", [])
+    cur = {_shot_key(s): s for s in here}
+    before = {_shot_key(s): takes.shot_key(here[k - 1], k) for k, s in enumerate(here) if k}
+    on_disk = {_shot_key(s): k for k, s in enumerate(disk.get("shots", []), start=1)}
     try:
         plan_t = os.path.getmtime(os.path.join(folder, "plan.json"))
     except OSError:
@@ -694,7 +826,12 @@ def changed_since_made(folder: str, disk: dict, now: dict | None = None) -> set:
             meta = _take_meta(folder, k)
             if "action" in meta:
                 made = {"action": meta["action"], "start_frame": meta.get("start_frame") or None}
+        made = meta.get("made_from") or made  # the take says it itself
         c = cur.get(_shot_key(s))
+        if c and meta.get("mode") == "CONTINUE":  # it opens on the shot before: another shot sits there now, or it's a cut
+            if c.get("mode") != "CONTINUE" or (meta.get("from_shot") and meta["from_shot"] != before.get(_shot_key(s))):
+                out.add(k)
+                continue
         # a new length is a change too: the same text in a shorter take cuts the line off (Coffee Date shot 1: typed
         # 7 s, back on auto = 9.4 s, the 7.3 s take was never flagged)
         took = _take_meta(folder, k).get("frames")
@@ -710,10 +847,15 @@ def changed_since_made(folder: str, disk: dict, now: dict | None = None) -> set:
         if differs:
             out.add(k)
     # a cut back to an earlier setup opens on that shot's first frame: when that shot was made again since, so is this
-    for k, s in enumerate((now or disk).get("shots", []), start=1):
+    for s in here:
         rt = int(s.get("return_to") or 0)
-        if rt and _is_done(folder, k) and _is_done(folder, rt) and \
-                os.path.getmtime(_seg_path(folder, rt, ".mp4")) > os.path.getmtime(_seg_path(folder, k, ".mp4")):
+        if not rt or rt > len(here):
+            continue
+        k, rt = on_disk.get(_shot_key(s)), on_disk.get(_shot_key(here[rt - 1]))  # takes sit where the saved list has them
+        if not k or not rt or not _is_done(folder, k) or not _is_done(folder, rt):
+            continue
+        want, have = _take_meta(folder, k).get("return_take"), _take_meta(folder, rt).get("take_id")
+        if want != have if want and have else os.path.getmtime(_seg_path(folder, rt, ".mp4")) > os.path.getmtime(_seg_path(folder, k, ".mp4")):
             out.add(k)
     return out
 
@@ -762,6 +904,18 @@ def worn_words(notes: str) -> str:
     return ", ".join(state + (["wearing " + ", ".join(clothes)] if clothes else []))
 
 
+ANYONE = "*"  # an outfit card anyone in the cast can wear (who = "*"): clothes only, the body comes from each person's own card
+
+
+def _wearers(story: dict, o: dict) -> list:
+    """[(name, item id)] for an outfit card: its one wearer, or everyone when anyone can wear it."""
+    who = str(o.get("who") or "").strip()
+    if who == ANYONE:
+        return [(str(c.get("name") or "").strip(), f"{o.get('id')}_{c.get('id')}_outfit") for c in story.get("cast", []) or []
+                if isinstance(c, dict) and str(c.get("name") or "").strip()]
+    return [(who, f"{o.get('id')}_outfit")] if who else []
+
+
 def wardrobe(story: dict) -> dict:
     """{person: [outfit]}: the cast card's own 👗 outfit picture is outfit 1, then the person's outfit cards in order.
     An outfit is {"id" (its reference), "label", "picture", "card", "notes"}. With a picture, the label is all H3 reads
@@ -773,9 +927,12 @@ def wardrobe(story: dict) -> dict:
         if not nm:
             continue
         items = out.setdefault(nm, [])
-        if _pic_file(c.get("outfit_picture")):
-            items.append({"id": f"{c.get('id')}_dress", "label": outfit_name(c.get("outfit_notes")), "picture": c["outfit_picture"],
-                          "card": None, "notes": ""})
+        orm = str(c.get("outfit_refmod") or "").strip()
+        if _pic_file(c.get("outfit_picture")) or orm:
+            # 🎴👗 an outfit RefMod is outfit 1 as well: the clothes come from its angles (face + outfit RefMods, 12-20)
+            items.append({"id": f"{c.get('id')}_dress", "label": outfit_name(c.get("outfit_notes")),
+                          "picture": c["outfit_picture"] if _pic_file(c.get("outfit_picture")) else None,
+                          "card": None, "notes": "", **({"refmod": True, "rm": orm} if orm else {})})
         elif str(c.get("refmod") or "").strip() and outfit_name(c.get("outfit_notes"), ""):
             # 🎴 the RefMod's angles show the clothes, but with no name H3 drifted off them; "wearing the red sundress"
             # held it (outfit bench 2026-12-06)
@@ -784,14 +941,15 @@ def wardrobe(story: dict) -> dict:
     for o in story.get("outfits", []) or []:
         if not isinstance(o, dict) or not str(o.get("name") or "").strip():
             continue
-        who = str(o.get("who") or "").strip()
-        if who not in out:
-            continue
-        items = out[who]
-        name = re.sub(r"^(the|a|an)\s+", "", str(o.get("name")).strip(), flags=re.I).rstrip(".")
-        items.append({"id": f"{o.get('id')}_outfit", "label": f"the {name}" if name else f"outfit {len(items) + 1}",
-                      "picture": o.get("picture") if _pic_file(o.get("picture")) else None, "card": o,
-                      "notes": _one_clause(o.get("description") or o.get("name"))})
+        for who, oid in _wearers(story, o):
+            if who not in out:
+                continue
+            items = out[who]
+            name = re.sub(r"^(the|a|an)\s+", "", str(o.get("name")).strip(), flags=re.I).rstrip(".")
+            orm = str(o.get("refmod") or "").strip()
+            items.append({"id": oid, "label": f"the {name}" if name else f"outfit {len(items) + 1}",
+                          "picture": o.get("picture") if _pic_file(o.get("picture")) else None, "card": o,
+                          "notes": _one_clause(o.get("description") or o.get("name")), **({"refmod": True, "rm": orm} if orm else {})})
     return out
 
 
@@ -829,7 +987,11 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
     # a look is one clause: "...curvy body. wearing a white sweater..." split at the period, and when the Segment
     # dropped Anika's clause from Nova's close-up, "wearing a white sweater and black pleated skirt" stayed and Nova
     # wore it (Coffee Date)
-    look_of = {c["name"]: _one_clause(c.get("look")) for c in cast}
+    # body words make the cast card picture (upper body, white tank top, 12-20); H3 gets the body from that picture.
+    # In H3's words next to a bare-shouldered card they left the clothes off ("Uber run", 2026-11-07), so they stay out
+    look_of = {c["name"]: _one_clause(", ".join(p for p in re.split(r",", str(c.get("look") or "")) if not _BODY_RE.search(p))
+                                      if _pic_file(c.get("picture")) or str(c.get("refmod") or "").strip() else c.get("look"))
+               for c in cast}
 
     def style_for(worn: dict, tight: bool = False, nobody: bool = False) -> str:
         """The cast line; a person in an outfit gets "wearing <outfit>" after their look. tight: a close-up or medium
@@ -860,22 +1022,16 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
 
     outfits = [o for o in story.get("outfits", []) or [] if isinstance(o, dict) and str(o.get("name") or "").strip()]
     for o in outfits:
-        if str(o.get("who") or "").strip() not in names:
+        if str(o.get("who") or "").strip() not in names + [ANYONE]:
             warnings.append(f"👗 Pick who wears \"{o['name']}\".")
     robe = wardrobe(story)
-    pictured = {nm for nm, items in robe.items() if any(o["picture"] for o in items)}
+    pictured = {nm for nm, items in robe.items() if any(o["picture"] or o.get("rm") for o in items)}
     for c in cast:
         nm = c["name"].strip()
         clothes_said = strip_clothes(str(c.get("look") or "")) != str(c.get("look") or "")
         if nm in pictured and clothes_said:
             warnings.append(f"👗 {nm}'s look names clothes: they are left out, the outfit picture shows them. Keep the look to face and hair.")
-        body = _BODY_RE.findall(str(c.get("look") or ""))
-        if nm in pictured and body:
-            # "medium breasts" in the look + a bare-shouldered headshot: H3 undressed both women ("Uber run", 2026-11-07)
-            warnings.append(f"👗 {nm}'s look names the body ({', '.join(dict.fromkeys(b.lower() for b in body))}): next to a "
-                            "bare-shouldered headshot H3 can leave the clothes off. Keep the look to face and hair; the outfit "
-                            "picture shows the body.")
-        elif nm not in pictured and clothes_said:
+        if nm not in pictured and clothes_said:
             warnings.append(f"💡 {nm}: put the clothes in a 👗 outfit picture on the cast card. Clothing words beat the picture "
                             "and pull close-ups wide.")
         elif nm not in pictured and not robe.get(nm) and str(c.get("refmod") or "").strip():
@@ -965,7 +1121,7 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
         beats_all = typed or _auto_beats(shot, sec, names)
         if sec > max_s + 0.01:
             sw.append(f"⚠️ {sec:g} s is longer than max_shot_seconds ({max_s:g} s): made in parts, each carrying on from the one before.")
-            parts = _split_beats(beats_all, sec, max_s, ovl_s)
+            parts = _split_beats(beats_all, sec, max_s, ovl_s, bool(_rec(shot)))
         else:
             parts = [[0.0, sec, None]]
         segs = []
@@ -1004,14 +1160,20 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
                 seg["subject"] = NOBODY  # Segment sends no faces, voices or memory of the cast
             if _shot_view(shot, place):  # the shot's own angle out of the place's 360 panorama replaces the room picture
                 seg["view_name"] = _view_name(place, shot)
-            seg["sig"] = _sig(story, seg, shot, place)
+            name_of = _namer(story)
+            seg["sig"] = _sig(story, seg, shot, place, name_of)
             loras = shot_loras(shot)
+            for x in loras:
+                if not _has_lora(x["lora"]):
+                    sw.append(f"⚠️ LoRA {x['lora']} isn't in models/loras: this shot would be made without it.")
             if loras:  # LC H3 Make adds them to the model for this shot only; a new LoRA or strength makes the take again
                 seg["loras"] = loras
                 seg["sig"] += "|loras:" + ",".join(f"{x['lora']}@{x['strength']:g}" for x in loras)
             if any(robe.values()):  # only the outfits worn now go to this shot (none = their look)
-                seg["outfits"] = [o["id"] for o in worn.values() if o["picture"]]
-                seg["sig"] += "".join(f"|outfit:{_pic_file(o['picture'])}:{(o['picture'] or {}).get('crop')}" for o in worn.values() if o["picture"])
+                seg["outfits"] = [o["id"] for o in worn.values() if o["picture"] or o.get("rm")]
+                seg["sig"] += "".join(f"|outfit:{name_of(_pic_file(o['picture']))}:{(o['picture'] or {}).get('crop')}" for o in worn.values() if o["picture"] and not o.get("rm"))
+                # 🎴👗 an outfit RefMod: a project copy goes by its original name, like the pictures
+                seg["sig"] += "".join(f"|outfit:refmod:{name_of(o['rm']) if o['rm'].replace(chr(92), '/').startswith('LC_H3/') else o['rm']}" for o in worn.values() if o.get("rm"))
             if shot_style != style:
                 seg["style"] = shot_style
             setup = (str(place.get("name")) if place else "", shot.get("framing") or "wide shot", shot.get("subject") or "everyone")
@@ -1056,6 +1218,7 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
     plan = {"version": 1, "source": "story", "project": str(story.get("project") or "untitled").strip() or "untitled",
             "story": cast_story, "style": style, "fps": FPS, "segment_s": round(snap_frames(DEFAULT_SECONDS) / FPS, 3),
             "overlap_s": round(ovl_s, 3), "segment_frames": snap_frames(DEFAULT_SECONDS), "overlap_frames": OVERLAP_FRAMES,
+            "cast": [{"name": str(c["name"]).strip(), "who": str(c.get("who") or "person")} for c in cast],
             "segments": len(plan_shots), "shots": plan_shots, "warnings": warnings, "missing_refmods": missing_refmods(story),
             "created": time.strftime("%Y-%m-%d %H:%M:%S")}
     return plan, previews, warnings
@@ -1067,12 +1230,21 @@ def missing_refmods(story: dict) -> list:
     from .lc_h3_refmod import refmod_path
 
     out = []
+
+    def check(rm, whose, card):
+        rm = str(rm or "").strip()
+        if rm and whose and not _rm_members(rm):
+            own = rm.replace("\\", "/").startswith("LC_H3/")
+            why = "can't be read as a RefMod" if refmod_path(rm) else "is gone from the project folder" if own else "isn't in models/refmods"
+            out.append(f"🛑 {whose} {rm} {why}. Put the file back, or pick another (or none) on the {card}.")
+
     for c in story.get("cast", []) or []:
-        rm = str((c or {}).get("refmod") or "").strip()
         nm = str((c or {}).get("name") or "").strip()
-        if rm and nm and not _rm_members(rm):
-            why = "can't be read as a RefMod" if refmod_path(rm) else "isn't in models/refmods"
-            out.append(f"🛑 {nm}'s 🎴 RefMod {rm} {why}. Put the file back, or pick another (or none) on the cast card.")
+        check((c or {}).get("refmod"), f"{nm}'s 🎴 RefMod", "cast card")
+        check((c or {}).get("outfit_refmod"), f"{nm}'s 👗 outfit RefMod", "cast card")
+    for o in story.get("outfits", []) or []:
+        on = str((o or {}).get("name") or "").strip()
+        check((o or {}).get("refmod"), f"The outfit \"{on}\"'s 🎴 RefMod", "outfit card")
     return out
 
 
@@ -1080,11 +1252,20 @@ def build_refs(story: dict):
     """The cast and place cards as the Reference Assembler's items, built the same way it builds them."""
     items = []
     robe = wardrobe(story)
+
+    def outfit_rm(rm, oid, who, label):
+        """🎴👗 an outfit RefMod: every angle is an outfit picture of that outfit (one id, so a shot wears all of it)."""
+        for m in _rm_members(rm):
+            if m["kind"] == "image":
+                items.append({"id": oid, "kind": "image", "refmod": {"file": rm, "member": m["i"], "angle": m["angle"]},
+                              "role": "outfit", "name": who, "note": label})
+
     for c in story.get("cast", []):
         nm = str(c.get("name") or "").strip()
         if not nm:
             continue
-        pictured = any(o["picture"] for o in robe.get(nm, []))
+        pictured = any(o["picture"] or o.get("rm") for o in robe.get(nm, []))
+        orm = str(c.get("outfit_refmod") or "").strip()
         rm = str(c.get("refmod") or "").strip()
         rm_members = _rm_members(rm) if rm else []
         if rm_members:
@@ -1100,6 +1281,8 @@ def build_refs(story: dict):
                                   "name": nm, "note": strip_clothes(look) if pictured else look})
                 elif m["kind"] == "audio" and not own_voice:
                     items.append({"id": f"{c.get('id')}_rm{m['i']}", "kind": "audio", "refmod": ref, "role": "voice", "name": nm})
+            if orm:
+                outfit_rm(orm, f"{c.get('id')}_dress", nm, outfit_name(c.get("outfit_notes")))
             v = _pic_file(c.get("voice"))
             if v:
                 items.append({"id": f"{c.get('id')}_voice", "kind": "audio", "file": v, "role": "voice", "name": nm,
@@ -1111,7 +1294,9 @@ def build_refs(story: dict):
             items.append({"id": f"{c.get('id')}_face", "kind": "image", "file": f, "role": "face", "name": nm,
                           "note": strip_clothes(look) if pictured else look, "crop": (c.get("picture") or {}).get("crop")})
         wf = _pic_file(c.get("outfit_picture"))
-        if wf:  # the cast card's own outfit, named from its notes ("dark blue jumpsuit"; else "outfit 1")
+        if orm:  # 🎴👗 its outfit RefMod wins over the outfit picture, like the 🎴 RefMod over the headshot
+            outfit_rm(orm, f"{c.get('id')}_dress", nm, outfit_name(c.get("outfit_notes")))
+        elif wf:  # the cast card's own outfit, named from its notes ("dark blue jumpsuit"; else "outfit 1")
             items.append({"id": f"{c.get('id')}_dress", "kind": "image", "file": wf, "role": "outfit", "name": nm,
                           "note": outfit_name(c.get("outfit_notes")), "crop": (c.get("outfit_picture") or {}).get("crop")})
         v = _pic_file(c.get("voice"))
@@ -1131,19 +1316,29 @@ def build_refs(story: dict):
         if f:
             items.append({"id": f"{p.get('id')}_room", "kind": "image", "file": f, "role": "view" if p.get("close_view") else "setting", "name": nm,
                           "note": str(p.get("description") or ""), "crop": (p.get("picture") or {}).get("crop")})
+        for k, rv in enumerate((p.get("room_views") or [])[:3]):  # 🧭 more angles of the same room, one picture each
+            rf = _pic_file(rv)
+            if rf:
+                items.append({"id": f"{p.get('id')}_room{k + 2}", "kind": "image", "file": rf, "role": "setting", "name": nm,
+                              "note": str(p.get("description") or ""), "crop": (rv or {}).get("crop")})
         for k, a in enumerate(p.get("anchors") or []):
             af = _pic_file(a)
             if af:
                 items.append({"id": f"{p.get('id')}_anchor{k}", "kind": "image", "file": af, "role": "layout", "name": nm,
                               "note": "anchor"})
     names = set(_names(story))
-    for o in story.get("outfits", []) or []:  # worn by one person; the plan says which shots
+    for o in story.get("outfits", []) or []:  # worn by one person, or anyone; the plan says which shots
         f = _pic_file(o.get("picture"))
-        who = str(o.get("who") or "").strip()
-        if f and who in names:
+        orm = str(o.get("refmod") or "").strip()
+        for who, oid in _wearers(story, o):
+            if who not in names:
+                continue
             label = next((x["label"] for x in robe.get(who, []) if x["card"] is o), "outfit")
-            items.append({"id": f"{o.get('id')}_outfit", "kind": "image", "file": f, "role": "outfit", "name": who,
-                          "note": label, "crop": (o.get("picture") or {}).get("crop")})
+            if orm:
+                outfit_rm(orm, oid, who, label)
+            elif f:
+                items.append({"id": oid, "kind": "image", "file": f, "role": "outfit", "name": who,
+                              "note": label, "crop": (o.get("picture") or {}).get("crop")})
     for r in story.get("props", []) or []:  # a shot gets a prop's picture when its text names the prop
         nm = str(r.get("name") or "").strip()
         f = _pic_file(r.get("picture"))
@@ -1189,61 +1384,85 @@ def _set_aside(folder: str, indices: list) -> list:
         for f in os.listdir(d):
             if f.startswith(prefix):
                 os.makedirs(dest, exist_ok=True)
-                shutil.move(os.path.join(d, f), os.path.join(dest, f))
+                try:
+                    shutil.move(os.path.join(d, f), os.path.join(dest, f))
+                except OSError as exc:  # open in a player: a plan saved now would put this take under another shot
+                    raise ValueError(f"[LC H3] Story: not saved, {f} is in use ({exc}). Close the player and save again.")
         moved.append(i)
     return moved
 
 
+def _read_old_plan(path: str) -> tuple:
+    """(the saved plan, "") or (None, where the damaged one was put). A plan that can't be opened at all (held by another
+    program) stops the save: writing over it would lose the locks and which take belongs to which shot."""
+    for wait in (0.2, 0.5, 0):
+        try:
+            with open(path, "rb") as f:
+                raw = f.read()
+            break
+        except OSError as exc:
+            if not wait:
+                raise ValueError(f"[LC H3] Story: not saved, plan.json can't be opened ({exc}). Close whatever is using it and save again.")
+            time.sleep(wait)
+    try:
+        old = json.loads(raw.decode("utf-8-sig"))
+        if isinstance(old, dict) and isinstance(old.get("shots"), list) and all(isinstance(s, dict) for s in old["shots"]):
+            return old, ""
+    except ValueError:
+        pass
+    k, bad = 2, os.path.join(os.path.dirname(path), "plan.bad.json")
+    while os.path.exists(bad):  # an earlier damaged one stays too
+        bad, k = os.path.join(os.path.dirname(path), f"plan.bad{k}.json"), k + 1
+    shutil.copy2(path, bad)
+    return None, bad
+
+
 def save_project(story: dict, max_s: float = 20.0) -> dict:
-    """story.json + plan.json. A segment whose shot changed place in the list is set aside; an edited shot keeps its
-    take (the card offers ↻) and the shots after a removed one are never renumbered onto old takes."""
-    plan, previews, warnings = build_plan(story, max_s)
-    folder = project_dir(plan["project"])
+    """story.json + plan.json. A take follows its shot to its new place; a removed shot's take is parked and comes back
+    with the shot; an edited shot keeps its take (the card offers ↻)."""
+    from .lc_h3_project_files import take_in
+
+    folder = project_dir(str(story.get("project") or "untitled").strip() or "untitled")
     os.makedirs(folder, exist_ok=True)
+    files = take_in(story, folder)  # the project keeps its own copy of every picture, voice and RefMod
+    plan, previews, warnings = build_plan(story, max_s)
     path = os.path.join(folder, "plan.json")
     moved = []
     if os.path.exists(path):
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                old = json.load(f)
+        old, bad = _read_old_plan(path)
+        if old is None:
+            kept = [k for k in range(1, len(plan["shots"]) + 1) if _is_done(folder, k)]
+            for k in kept:  # the locks were in the damaged file: lock what is made, so no Run makes it again by itself
+                plan["shots"][k - 1]["locked"] = True
+            say = (f"🛑 The saved plan.json was damaged. It is kept as {os.path.basename(bad)} and a new one was written."
+                   + (f" Every made shot is now locked 🔒 ({len(kept)}), so nothing is made over: unlock the ones you want to change."
+                      if kept else ""))
+            warnings.insert(0, say)
+            print(f"[LC H3] Story: {say}")
+        else:
             old_t = os.path.getmtime(path)
-            old_ids = [(s.get("shot_id"), s.get("part")) for s in old.get("shots", [])]
-            new_ids = [(s.get("shot_id"), s.get("part")) for s in plan["shots"]]
             if old.get("source") != "story":
                 # a Showrunner project opened in Story for the first time: its renders were made from other text
-                changed = set(range(1, len(old_ids) + 1))
-            else:
-                changed = {k + 1 for k, oid in enumerate(old_ids) if k >= len(new_ids) or new_ids[k] != oid}
-                # a keep-rolling segment right after a set-aside one no longer joins either
-                for k in range(1, len(new_ids)):
-                    if k in changed and plan["shots"][k]["mode"] == "CONTINUE":
-                        changed.add(k + 1)
-            moved = _set_aside(folder, sorted(changed))
+                moved = _set_aside(folder, list(range(1, len(old.get("shots", [])) + 1)))
+            else:  # every take goes with its shot
+                from . import lc_h3_takes as takes
+
+                takes.stamp(folder, old, old_t)
+                went = takes.follow(folder, old["shots"], plan["shots"])
+                moved = went["parked"]
+                if went["back"]:
+                    print(f"[LC H3] Story: segments {', '.join(map(str, went['back']))} are back with the take they had.")
             for k, s in enumerate(plan["shots"], start=1):  # locks stay with their shot
                 o = next((x for x in old.get("shots", []) if x.get("shot_id") == s["shot_id"] and x.get("part") == s["part"]), None)
                 if o and o.get("locked"):
                     s["locked"] = o["locked"]
-                # what the take on disk was made from: the plan saved before it was made (Story saves on every Run,
-                # before the shot is made), kept until the shot is made again
-                if o and k not in changed and _is_done(folder, k):
-                    take_t = os.path.getmtime(_seg_path(folder, k, ".json"))
-                    made = o.get("made")
-                    if take_t >= old_t:  # made after the old plan was saved: made from it
-                        made = {"t": take_t, "prompt": o.get("prompt"), "sig": o.get("sig")}
-                    elif not made and "action" not in _take_meta(folder, k):
-                        # an older take with no record of its own: the plan it sat under is the best guess
-                        made = {"t": take_t, "prompt": o.get("prompt"), "sig": o.get("sig")}
-                    if made:
-                        s["made"] = made
-        except Exception as exc:
-            print(f"[LC H3] Story: could not read the old plan ({exc}), writing a new one.")
     _write_json(path, plan)
     story["saved"] = time.time()
     _write_json(_story_path(plan["project"]), story)
     cut_views(story)
     if moved:
-        print(f"[LC H3] Story: segments {', '.join(map(str, moved))} moved to takes/ (their shot moved or changed place).")
-    return {"plan": plan, "previews": previews, "warnings": warnings, "moved": moved, "saved": story["saved"]}
+        print(f"[LC H3] Story: the takes of segments {', '.join(map(str, moved))} are kept in takes/ (their shot was taken out).")
+    return {"plan": plan, "previews": previews, "warnings": warnings, "moved": moved, "saved": story["saved"], "files": files}
 
 
 def _import_old(project: str) -> dict | None:
@@ -1292,8 +1511,12 @@ def _import_old(project: str) -> dict | None:
 def load_project(project: str) -> dict | None:
     p = _story_path(project)
     if os.path.exists(p):
+        from .lc_h3_project_files import heal
+
         with open(p, "r", encoding="utf-8") as f:
-            return json.load(f)
+            story = json.load(f)
+        heal(story, project_dir(project))  # the folder was renamed or copied by hand
+        return story
     return _import_old(project)
 
 
@@ -1315,10 +1538,20 @@ def list_images(where: str, limit: int = 240) -> list:
 
 
 # ------------------------------------------------------------------ the board (what is made)
+def _rel_view(p: str) -> dict:
+    """A file in the output folder, as /view wants it."""
+    return {"type": "output", "subfolder": os.path.relpath(os.path.dirname(p), folder_paths.get_output_directory()).replace("\\", "/"),
+            "filename": os.path.basename(p), "t": int(os.path.getmtime(p))}
+
+
 def _thumb(folder: str, index: int) -> str | None:
-    """takes/seg_###_thumb.jpg, a frame from a third of the way in, made again when the take is newer. From the part
-    the movie uses: a keep-rolling take opens on the shot before's tail, which isn't this shot."""
-    src, out = _seg_path(folder, index, "_part.mp4"), _seg_path(folder, index, "_part_thumb.jpg")
+    """takes/seg_###_part_thumb.jpg, from the part the movie uses: a keep-rolling take opens on the shot before's tail,
+    which isn't this shot."""
+    return _make_thumb(_seg_path(folder, index, "_part.mp4"), _seg_path(folder, index, "_part_thumb.jpg"))
+
+
+def _make_thumb(src: str, out: str) -> str | None:
+    """A frame from 1 s in, made again when the take is newer."""
     if not os.path.exists(src):
         return None
     if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(src):
@@ -1330,7 +1563,7 @@ def _thumb(folder: str, index: int) -> str | None:
             subprocess.run([_ffmpeg_bin(), "-v", "error", "-y", "-ss", "1.0", "-i", src, "-frames:v", "1", "-vf", "scale=320:-2", out],
                            capture_output=True, timeout=60)
         except subprocess.TimeoutExpired:
-            print(f"[LC H3] Story: no thumbnail for segment {index} (ffmpeg timed out).")
+            print(f"[LC H3] Story: no thumbnail for {os.path.basename(src)} (ffmpeg timed out).")
     return out if os.path.exists(out) else None
 
 
@@ -1345,10 +1578,12 @@ def board(project: str, now: dict | None = None) -> dict:
             plan = json.load(f)
     except Exception:
         return {"shots": []}
-    out_root = folder_paths.get_output_directory()
-    rel = lambda p: {"type": "output", "subfolder": os.path.relpath(os.path.dirname(p), out_root).replace("\\", "/"),
-                     "filename": os.path.basename(p), "t": int(os.path.getmtime(p))}
+    rel = _rel_view
+    from . import lc_h3_takes as takes
+
     shots = {}
+    takes.migrate(folder, plan.get("shots", []))
+    older = takes.counts(folder, plan.get("shots", []))
     edited = changed_since_made(folder, plan, now)
     for k, s in enumerate(plan.get("shots", []), start=1):
         made = _is_done(folder, k)
@@ -1361,13 +1596,11 @@ def board(project: str, now: dict | None = None) -> dict:
         broken = False
         if made and s.get("mode") == "CONTINUE" and k > 1:
             try:
-                with open(_seg_path(folder, k, ".json"), encoding="utf-8") as f:
-                    from_t = float(json.load(f).get("from_tail_mtime") or 0)
-                tail = _seg_path(folder, k - 1, "_tail.mp4")
-                broken = bool(from_t) and os.path.exists(tail) and os.path.getmtime(tail) > from_t + 1.0
+                broken = not takes.joins(_take_meta(folder, k - 1), _seg_path(folder, k - 1, "_tail.mp4"), _take_meta(folder, k))
             except (OSError, ValueError, TypeError):
                 broken = False
-        seg = {"index": k, "part": s.get("part", 1), "made": made, "changed": changed, "locked": bool(s.get("locked")),
+        used, left_out = take_used(_take_meta(folder, k)) if made else ([], [])
+        seg = {"index": k, "takes": older.get(k, 0) + (1 if made else 0), "used": used, "left_out": left_out, "left_out_text": left_out_words(left_out), "part": s.get("part", 1), "made": made, "changed": changed, "locked": bool(s.get("locked")),
                "mode": s.get("mode"), "broken": broken,
                "seconds": round(s.get("frames", 0) / FPS, 2), "thumb": rel(th) if th else None,
                # the part the movie uses: a keep-rolling take's file opens on the shot before's last 1.6 s
@@ -1441,7 +1674,66 @@ class LCH3Story:
         warn = "\n".join(res["warnings"] + ([rwarn] if rwarn else []))
         if warn:
             print("[LC H3] Story: " + " | ".join(warn.splitlines()))
-        return {"ui": {"text": [warn or "✅ Ready."], "lc_saved": [res["saved"]]}, "result": (res["plan"], refs, res["plan"]["project"], warn)}
+        return {"ui": {"text": [warn or "✅ Ready."], "lc_saved": [res["saved"]], "lc_files": [res["files"]]}, "result": (res["plan"], refs, res["plan"]["project"], warn)}
+
+
+class LCH3StorySuite(LCH3Story):
+    """LC H3 Story for the Showrunner Suite: no project bar. The project comes from LC H3 Project 📁, like every other
+    Suite workflow; picking one there loads its story here, and the board saves into it by itself."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        t = LCH3Story.INPUT_TYPES()
+        t["required"]["project"] = ("STRING", {"forceInput": True, "tooltip": "From LC H3 Project 📁. Picking a project there "
+                                               "loads its story here; ➕ new project starts a blank board."})
+        return t
+
+    DESCRIPTION = ("LC H3 Story for the Showrunner Suite. The project comes from LC H3 Project 📁: pick one there and its "
+                   "story loads here. The board saves into output/LC_H3/<project>/ by itself, and the folder holds a copy of "
+                   "everything the story uses, so the folder is the whole project. A project from the old Story node is "
+                   "converted the first time it opens (its old story.json is kept as story_before_suite.json).")
+
+    @classmethod
+    def IS_CHANGED(cls, story=None, max_shot_seconds=20.0, project="", **kwargs):
+        return LCH3Story.IS_CHANGED(story=story, max_shot_seconds=max_shot_seconds)
+
+    def run(self, story, max_shot_seconds=20.0, project=""):
+        name = str(project or "").strip()
+        if not name:
+            raise ValueError("LC H3 Story (Suite): pick a project in 📁 Project. A movie needs one (📂 No project can't hold a story).")
+        data = _parse(story)
+        data["project"] = name  # the 📁 Project node decides, never a name left in the board
+        return super().run(json.dumps(data), max_shot_seconds)
+
+
+def convert_project(project: str) -> dict:
+    """One way: an old project made with the old Story node (or the Shot List before it) gets its own copy of every file
+    it uses, so the folder is complete. Nothing is made again and no take moves. Done once: files.json marks it."""
+    from .lc_h3_project_files import take_in
+
+    name = str(project or "").strip()
+    folder = project_dir(name) if name else ""
+    if not folder or not os.path.isdir(folder) or os.path.isfile(os.path.join(folder, "files.json")):
+        return {"converted": False}
+    story = load_project(name)
+    if not story:
+        return {"converted": False}
+    old = _story_path(name)
+    if os.path.exists(old):
+        keep = os.path.join(folder, "story_before_suite.json")
+        if not os.path.exists(keep):
+            shutil.copy2(old, keep)
+    story["project"] = name
+    story.pop("imported", None)
+    files = take_in(story, folder)
+    if not os.path.isfile(os.path.join(folder, "files.json")):  # nothing to copy: still marks it done
+        with open(os.path.join(folder, "files.json"), "w", encoding="utf-8") as f:
+            json.dump({}, f)
+    story["saved"] = time.time()
+    _write_json(old, story)
+    copied = len({json.dumps(x[1]) for x in (files.get("pics") or []) + (files.get("refmods") or [])})
+    print(f"[LC H3] Story (Suite): converted '{name}': {copied} files copied into the project.")
+    return {"converted": True, "copied": copied, "story": story}
 
 
 def project_sizes(project: str) -> dict:
@@ -1499,20 +1791,62 @@ def _transcript_of(audio_path: str) -> tuple:
     return who, " ".join(parts).strip()
 
 
-def list_line_files() -> list:
-    """Clips you saved (output/audio and below, newest first) with their transcript, for the 🎙 picker."""
-    base = os.path.join(folder_paths.get_output_directory(), "audio")
-    out = []
-    if os.path.isdir(base):
-        for root, _dirs, files in os.walk(base):
+def list_line_files(project: str = "") -> list:
+    """Clips you saved, newest first, with their transcript, for the 🎙 picker: the project's own folder first
+    (SR Voice Studio saves there; renders in takes/ left out), then output/audio and below."""
+    out_dir = folder_paths.get_output_directory()
+
+    def walk(base, mine):
+        found = []
+        for root, dirs, files in os.walk(base) if os.path.isdir(base) else []:
+            if mine:
+                dirs[:] = [x for x in dirs if not (root == base and x.lower() == "takes")]
             for n in files:
                 if n.lower().endswith(LINE_EXTS):
                     p = os.path.join(root, n)
                     who, words = _transcript_of(p)
-                    out.append({"path": os.path.relpath(p, folder_paths.get_output_directory()).replace("\\", "/"),
-                                "name": n, "speaker": who, "text": words, "mtime": os.path.getmtime(p)})
-    out.sort(key=lambda x: -x["mtime"])
-    return out[:500]
+                    found.append({"path": os.path.relpath(p, out_dir).replace("\\", "/"), "name": n, "speaker": who,
+                                  "text": words, "mtime": os.path.getmtime(p), "mine": mine})
+        found.sort(key=lambda x: -x["mtime"])
+        return found
+
+    own = walk(project_dir(project), True) if str(project or "").strip() else []
+    seen = {x["path"] for x in own}
+    return (own + [x for x in walk(os.path.join(out_dir, "audio"), False) if x["path"] not in seen])[:500]
+
+
+def list_pack_voices() -> list:
+    """The voices that come with the pack, for the cast card's 🎤 menu."""
+    from .lc_load_audio import VOICES
+
+    out = []
+    for n in sorted(os.listdir(VOICES), key=str.lower) if os.path.isdir(VOICES) else []:
+        if n.lower().endswith(LINE_EXTS):
+            try:
+                with open(os.path.join(VOICES, os.path.splitext(n)[0] + ".json"), encoding="utf-8") as f:
+                    about = str(json.load(f).get("speaker") or "")
+            except (OSError, ValueError, AttributeError):
+                about = ""
+            out.append({"file": n, "name": os.path.splitext(n)[0], "about": about})
+    return out
+
+
+def pick_pack_voice(project: str, name: str) -> dict:
+    """Copy a pack voice into the project's folder, so Export takes it along. -> the cast card's voice slot."""
+    import shutil
+
+    from .lc_load_audio import _voice_path
+
+    src = _voice_path("voices/" + str(name or ""))
+    if not src:
+        raise ValueError("That voice isn't in the pack.")
+    safe = re.sub(r"[^A-Za-z0-9 _.-]", "_", str(project or "story"))
+    sub = "lc_h3_refs/" + (safe if safe.replace(" ", "").replace(".", "") else "story")
+    dest = os.path.join(folder_paths.get_input_directory(), sub, "LC voice " + os.path.basename(src))
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    if not os.path.isfile(dest) or os.path.getsize(dest) != os.path.getsize(src):
+        shutil.copyfile(src, dest)
+    return {"type": "input", "subfolder": sub, "filename": os.path.basename(dest)}
 
 
 def _trim_silence(wave, sr, pad_s=0.05):
@@ -1583,7 +1917,16 @@ try:
         try:
             body = await request.json()
             res = save_project(_parse(body.get("story")), float(body.get("max_shot_seconds") or 20.0))
-            return web.json_response({"project": res["plan"]["project"], "moved": res["moved"], "warnings": res["warnings"], "saved": res["saved"]})
+            return web.json_response({"project": res["plan"]["project"], "moved": res["moved"], "warnings": res["warnings"], "saved": res["saved"],
+                                      "files": res["files"]})
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
+    @PromptServer.instance.routes.post("/lc_h3/story/convert")
+    async def _convert_route(request):
+        try:
+            body = await request.json()
+            return web.json_response(convert_project(body.get("project", "")))
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
 
@@ -1609,9 +1952,20 @@ try:
                 movie = os.path.join(dst, f"{os.path.basename(src)}.mp4")  # the finished movie is named after its folder
                 if os.path.exists(movie):
                     os.replace(movie, os.path.join(dst, f"{os.path.basename(dst)}.mp4"))
+            from .lc_h3_project_files import heal
+
             story["project"] = name
+            heal(story, dst, os.path.basename(src))
             res = save_project(story, float(body.get("max_shot_seconds") or 20.0))
-            return web.json_response({"project": res["plan"]["project"], "saved": res["saved"], "copied": os.path.isdir(src)})
+            return web.json_response({"project": res["plan"]["project"], "saved": res["saved"], "copied": os.path.isdir(src), "story": story})
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
+    @PromptServer.instance.routes.post("/lc_h3/story/room_views")
+    async def _room_views_route(request):
+        try:
+            body = await request.json()
+            return web.json_response({"views": room_views_from_360(body.get("project", ""), body.get("place") or {})})
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
 
@@ -1627,7 +1981,19 @@ try:
     @PromptServer.instance.routes.get("/lc_h3/story/line_files")
     async def _line_files_route(request):
         try:
-            return web.json_response({"files": list_line_files()})
+            return web.json_response({"files": list_line_files(request.query.get("project", ""))})
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
+    @PromptServer.instance.routes.get("/lc_h3/story/pack_voices")
+    async def _pack_voices_route(request):
+        return web.json_response({"voices": list_pack_voices()})
+
+    @PromptServer.instance.routes.post("/lc_h3/story/pack_voice")
+    async def _pack_voice_route(request):
+        try:
+            body = await request.json()
+            return web.json_response({"slot": pick_pack_voice(body.get("project", ""), body.get("name", ""))})
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
 
@@ -1645,9 +2011,10 @@ try:
         """Every RefMod in models/refmods for the cast card's 🎴 slot: its angles, whether it has a voice, and the
         decoded thumbnail of its front-most angle when a Make has cached one (input/lc_h3_refs/_refmods)."""
         try:
+            from .lc_h3_project_files import own_refmods
             from .lc_h3_refmod import _files, members as rm_members, preview_rel
             out = []
-            for f in _files():
+            for f in own_refmods(request.query.get("project") or "") + _files():
                 ms = rm_members(f)
                 pics = [m for m in ms if m["kind"] == "image"]
                 if not pics:
@@ -1688,6 +2055,55 @@ try:
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
 
+    def _making() -> bool:
+        """Is a shot being made right now? Its take lands when it's done: swapping takes under it would mix them up."""
+        try:
+            running = PromptServer.instance.prompt_queue.get_current_queue()[0]
+            kinds = {str(n.get("class_type")) for job in running for n in (job[2] or {}).values() if isinstance(n, dict)}
+            return bool(kinds & {"LCH3Make", "LCH3Segment", "LCH3SegmentSave", "LCH3Upscale", "LCH3Assemble"})
+        except Exception:
+            return False
+
+    @PromptServer.instance.routes.get("/lc_h3/story/takes")
+    async def _takes_route(request):
+        try:
+            import asyncio
+
+            from . import lc_h3_takes as takes
+
+            folder = project_dir(request.query.get("project", ""))
+            parts = await asyncio.get_running_loop().run_in_executor(
+                None, takes.list_takes, folder, request.query.get("shot_id", ""), _rel_view, _make_thumb)
+            return web.json_response({"parts": parts})
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
+    @PromptServer.instance.routes.post("/lc_h3/story/take_use")
+    async def _take_use_route(request):
+        """Put an older take back on its shot, then join the movie again (no GPU)."""
+        try:
+            import asyncio
+
+            from . import lc_h3_takes as takes
+
+            body = await request.json()
+            if _making():
+                raise ValueError("A shot is being made right now. Put the take back when it's done.")
+            folder = project_dir(body.get("project", ""))
+            wf = body.get("workflow")
+
+            def work():
+                k = takes.use_take(folder, body.get("shot_id", ""), int(body.get("part") or 1), int(body.get("take") or 0))
+                try:
+                    return k, bool(takes.join_movie(folder, extra_pnginfo={"workflow": wf} if isinstance(wf, dict) else None)), ""
+                except Exception as exc:  # the take is back: say what went wrong with the movie only
+                    return k, False, str(exc)
+
+            k, joined, problem = await asyncio.get_running_loop().run_in_executor(None, work)
+            return web.json_response({"index": k, "joined": joined, "problem": problem})
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
     @PromptServer.instance.routes.get("/lc_h3/story/projects")
     async def _projects_route(request):
         try:
@@ -1701,5 +2117,5 @@ except Exception as e:  # outside ComfyUI
     print(f"[LC AV] story routes not registered: {e}")
 
 
-NODE_CLASS_MAPPINGS = {NODE_ID: LCH3Story}
-NODE_DISPLAY_NAME_MAPPINGS = {NODE_ID: NODE_DISPLAY_NAME}
+NODE_CLASS_MAPPINGS = {NODE_ID: LCH3Story, "LCH3StorySuite": LCH3StorySuite}
+NODE_DISPLAY_NAME_MAPPINGS = {NODE_ID: NODE_DISPLAY_NAME, "LCH3StorySuite": "LC H3 Story (Suite) 🎬"}

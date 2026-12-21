@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.20 · **60 nodes**
+* **Version:** 0.7.21 · **60 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -245,17 +245,32 @@ The MiniMax H3 voice nodes (**LC H3 Voice Design**, **LC H3 Dialogue**) replaced
 
 Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the same card that makes 5 s clips. **LC H3 Story 🎬** holds the cast, places and shots. **LC H3 Make 🎥** renders them and joins the movie. Example workflow: `MMH3 Showrunner V4.1` (with a guided tour: **Vision Assistant** → **Tour**).
 
+🎬 **Showrunner Suite** (`workflows/Showrunner Suite`): four workflows on one project folder: **SR RefMod Maker** (the cast), **SR Voice Studio** (voices and scenes), **SR Showrunner** (the movie) and **SR Redo** (fixes). **[Suite Guide](docs/showrunner/SUITE_GUIDE.md)**: all four, step by step.
+
 📘 **[User Guide](docs/showrunner/USER_GUIDE.md)**: every part of the workflow, step by step, with screenshots. ✍️ **[Prompting Guide](docs/showrunner/PROMPTING_GUIDE.md)**: how to word looks, outfits, actions and lines.
+
+**LC H3 Story (Suite) 🎬 + the 📁 Project nodes** (Showrunner Suite only)
+- **LC H3 Project 📁**: picks the project every node in the workflow saves into. ➕ **new project** starts one. 📂 **No project** runs the workflow on its own (it saves to `output/LC_H3/_No project`).
+- **LC H3 Story (Suite) 🎬**: the same board as LC H3 Story, minus the project bar. The project comes from LC H3 Project and every edit saves itself.
+    - The folder holds a copy of everything the story uses, so you can zip `output/LC_H3/<project>/` and it's the whole project.
+    - A project made with the old Story node is converted the first time you pick it (the old file stays as `story_before_suite.json`).
+- **LC H3 Project Path 📁**: a `filename_prefix` inside the project folder. **folder** = a subfolder (voices, lines, etc.), **name** = what's added to the project name.
+- **LC H3 Project Movie 📁**: hands the newest movie to the finishing chain: Make's draft, or your latest redo from SR Redo when it's newer. `<project>_final` is never picked.
+- **LC H3 Project Settings 📁**: writes down what the run used (models, LoRAs, sampler, steps, etc.) and shows on its face what changed since.
+    - **save**: **every run** (SR Showrunner), **first run only** (SR RefMod Maker), **never** (SR Redo, SR Voice Studio: it only compares, it never overwrites).
 
 **LC H3 Story (BETA) 🎬**
 - The whole movie on one node: **cast**, **outfits**, **places**, **props** and **shots**, each on its own card.
 - ✋ **The H3 prompt shows the shot's lines.** Make wraps the people, pictures and sound around them when the shot is made (the full prompt is saved in `takes/seg_NNN.json`). Open the shot's **H3 prompt** to read it. One thing is left out quietly: a place's sound line loses any clause about speech ("nobody speaks"), because naming speech makes H3 speak. You see the result in the H3 prompt.
 - **Cast card:** a name, who they are (woman, man, cat, etc.), their look, a headshot (head and hair only), a 👗 outfit picture and a voice.
     - 💡 Use a neutral face on a plain grey background. A card's background, props and expression leak into every shot it's in.
+    - 🎤 **voice**: your own clip, or one of the 9 voices that come with the pack (▶ to listen).
     - 🎴 **RefMod** (optional): its angles replace the headshot and outfit pictures, and its voice fills 🎤 unless the card has its own clip. Put the main piece of clothing first in the 👗 outfit box ("red sundress, ..."): every shot gets "wearing red sundress", which keeps the clothes on.
 - **Outfit card:** a change of clothes, with a simple name ("red cocktail dress"), who wears it, a head-to-toe description and a picture. A state of dress works too ("naked", "topless, black jeans", "wrapped in a white towel"): H3 gets it as written.
 - **Prop card:** an object that matters (a cup, a sign), with its own picture.
 - 📚 Every cast, outfit, prop and 🌐 360 slot has a **Library** tab: 102 ready-made pictures, free (CC BY 4.0). A picture downloads the first time you pick it and lands in the **LC Pack** folder of its section in the LC Showrunner Library.
+- 💾 on a card saves it to your own Library: the words, pictures, voice and 360 together. 📚 **Saved**, next to ➕, adds it to any other story.
+    - Saving it again updates the card. The older pictures stay in the folder, so a story that uses one keeps it.
 - 📂 **LC Showrunner Library** (`input/LC Showrunner Library`): one place for everything you reuse. RefMods and voice clips in it show up in the RefMod and voice pickers too. Folders starting with `_` stay hidden.
 ```
 LC Showrunner Library/
@@ -287,10 +302,19 @@ LC Showrunner Library/
     - A name that's taken: import it under a new name, or replace it (the old folder moves to `output/LC_H3/_replaced`, nothing is deleted). A different picture with the same name is kept, the imported one gets `_imported` added.
 - The 🌐 shot angle is also the background of the 📐 boxes, so you place people on the view the shot will use.
 - **🌐 360 from card** (under a place's room picture): LC Vision reads the room picture and writes the whole place out, then ✨ draws the 360 from that. Needs LC Vision.
-- Everything saves to `output/LC_H3/<project>/` (story.json, plan.json, the takes and the movie). Pictures go in `input/lc_h3_refs/<project>/`.
+- Everything saves to `output/LC_H3/<project>/` (story.json, plan.json, the takes and the movie).
+- 💾 Save copies every picture, voice and 🎴 RefMod the cards use into the project folder (`cast/<Name>/`, `outfits/`, `places/<Name>/`, `props/`, `shots/`). The project only reads its own copies, so deleting or overwriting a file in the Library or models/refmods never changes a movie.
+    - ⚠️ When an original is overwritten (RefMod Maker does that by default), the board says so and names the shots that use it. **Keep mine** or **Use the new one**: the new one turns those shots ✏️, and you decide what gets made again.
+    - A copy missing from the project folder stops Make before the GPU starts, with **Copy it back** on the board.
+- 🎴 **Face + outfit RefMods:** the cast card's 🎴 RefMod is the person, its 👗 RefMod is outfit 1, and every outfit card takes its own 👗 RefMod. A shot wears one outfit (👗 on the shot): H3 gets the face angles of the person's RefMod and every angle of that outfit's RefMod.
+    - 💡 Ten outfits for one person = one face RefMod + ten outfit RefMods. They copy into `cast/<Name>/outfits/`.
+    - Plain pictures still work. In our bench, RefMods never had the first-frame flash; plain pictures had it in 3 of 12 clips.
+- 👥 **Anyone can wear it:** set an outfit card's **who** to 👥 anyone and every person gets it on their 👗 list. Its RefMod copies into the project's `outfits/` folder, and 💾 to the Library keeps it anyone's: a wardrobe you reuse in every film.
+    - The body comes from the cast card, the clothes from the outfit. Our man in a sundress kept his build, and so did a woman in an outfit made on someone else.
+    - 💡 Outfits on a clear mannequin work best. The cast card carries the build: it's made waist up in a plain white tank top, so name the build in the look (slim, curvy, heavyset, muscular).
 
 **The picture makers** (inside the **Cards & Storyboard 🃏** subgraph of the example workflow; you run them with ✨ on the Story)
-- **LC H3 Story Card Prompt**: a card's description as an image prompt and an empty latent at the size that picture needs (headshot, outfit, room, 360 panorama, prop). **kind** and **name** are set by ✨.
+- **LC H3 Story Card Prompt**: a card's description as an image prompt and an empty latent at the size that picture needs (cast card, outfit, room, 360 panorama, prop). **kind** and **name** are set by ✨.
 - **LC H3 Shot Card**: one shot's start or end frame as a storyboard job for any image model: the prompt, the 📐 boxes, the background (the shot's 360 view or the room) and the cast pictures.
 - **LC H3 Save to Story**: puts the finished picture on its card (**from card**), or on a shot's start or end frame. A new take gets a number, so older pictures are kept (↶).
 - Any image model works: the model sits in the workflow (the **LC Model Optimizer** and the LoRA loader in front of the subgraph), never in these nodes.
@@ -300,7 +324,10 @@ LC Showrunner Library/
 - **make**: **all remaining** (default) makes the whole movie in one Run. **next segment** makes one. **redo** makes segment number **index** again, with a new seed.
     - 💡 One Run does it all. **Stop** ends it with nothing left in the queue. Run again to carry on.
     - Edited a shot that's already made? Run remakes only the ones marked ✏️, the rest stay.
-- **redo_after**: redoing a shot also sets aside the keep-rolling shots after it, since they no longer join. The old take is always kept in `takes/`.
+- **redo_after**: redoing a shot also sets aside the keep-rolling shots after it, since they no longer join. The old take is always kept.
+- 🎞 **Takes** (on each shot's tile in LC H3 Story): play every take of a shot and put an older one back. Its sound and latent come back with it, and the movie is joined again without the GPU.
+- 💡 Moved or removed shots, with nothing left to make? Run joins the movie again in the new order.
+- 💡 A take belongs to its shot. Add, move or remove shots and the made ones stay made. Only a keep-rolling shot with a different shot in front of it is marked ✏️. A shot you removed gets its take back when you put it back.
 - **refs_on**: **cuts only** (default) gives the smoothest joins. A keep-rolling shot carries on from the frames before it, and a fresh reference pulls it away.
 - **hold_scene** (on): the first wide shot of a place becomes its layout, so later shots there keep who sits where.
 - **memory**: **clip** (default) feeds about 1 s of the first shot back on every cut so faces, clothes and voices stay put. **memory_gap** 5 s stops the cut from opening on that clip's pose.
@@ -308,6 +335,12 @@ LC Showrunner Library/
 - **crf** 16 is close to lossless.
 - **info** reports the face match per shot (0.55 and up = same person, under 0.40 = someone else, redo it) and how smooth each join is, picture and sound (a level or room-tone jump, a silent hole after the join).
 - A shot's 🎛 LoRAs go on a copy of the model for that shot only; the next cut starts from the pipe's model again.
+- Every tile on the Story shows what went into its take: **RefMod ✓ voice ✓ LoRA ✗**. Hover it for names and the reason something was left out.
+    - A missing LoRA or picture also pops up before the GPU starts, so you can **Stop** and fix it.
+- **fixed_seed**: 0 (default) = a new seed every time. Type a take's seed (it is in **info**) to change one thing and compare.
+- A line longer than **max_shot_seconds** is said over several parts, cut between sentences.
+    - A recorded line 🎙 has to fit in one shot. The Story tells you when it won't.
+- 💡 You can work in another tab while the movie renders. The remaining shots use the workflow as it was when the last one started.
 - 💡 960 x 544 is the low VRAM size. Frame Interpolate to 48 fps is the post step that clearly helps; upscalers were barely worth it in my tests.
 
 **LC H3 Audio Sync (BETA) 🎤**

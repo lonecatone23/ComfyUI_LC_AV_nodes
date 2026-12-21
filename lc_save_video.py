@@ -571,6 +571,10 @@ def comfy_tags(prompt=None, extra_pnginfo=None, air="", model="", lookup=None, r
     """The ComfyUI prompt + workflow as video tags, the way VHS and other video savers write them: CivitAI reads these
     from an uploaded video to find its models (it ignores the comment). lookup None = follow the graph's switch."""
     tags = {}
+    from comfy.cli_args import args
+
+    if args.disable_metadata:  # --disable-metadata: nothing of the workflow goes in any file
+        return tags
     if prompt is not None:
         if lookup is None:
             lookup = _prompt_lookup_on(prompt)

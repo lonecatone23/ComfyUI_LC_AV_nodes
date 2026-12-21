@@ -634,6 +634,9 @@
       },
       "prompt_format": {
         "tooltip": "sections：H3 が学習したレイアウト（description / soundscape / non_diegetic_music: N/A、セリフは <d>[English] ... </d>、そして記憶用の参照ブロック）。plain：スタイル + アクションの文章。"
+      },
+      "fixed_seed": {
+        "tooltip": "0 = ショットごと、やり直しごとに新しいランダムなシード。それ以外の数字：すべてのショットがそのシードを使い、やり直しでも同じです。1つだけ変えて比べるときに使います。テイクのシードは Make の info に出ます。"
       }
     },
     "outputs": {
@@ -658,7 +661,7 @@
         "tooltip": "画像モデルの VAE：空の latent をこれに合わせて作ります。"
       },
       "kind": {
-        "tooltip": "cast card：look から作る正面の顔写真、無地のグレー背景。cast card + outfit：顔写真と、衣装を着た全身（カードの outfit notes から）を1回で作り、cast card の両方の枠を埋めます。cast outfit：👗 衣装の画像だけ。outfit：見えないマネキンに着せた着替え、無地のグレー背景。place：誰もいない部屋。360 panorama：部屋をぐるりと一周（2:1）、🌐 枠用。prop：物だけ、無地のグレー背景。"
+        "tooltip": "cast card：look から作る人物、白い無地のタンクトップで腰から上、無地のグレー背景。cast card + outfit：顔写真と、衣装を着た全身（カードの outfit notes から）を1回で作り、cast card の両方の枠を埋めます。cast outfit：👗 衣装の画像だけ。outfit：見えないマネキンに着せた着替え、無地のグレー背景。place：誰もいない部屋。360 panorama：部屋をぐるりと一周（2:1）、🌐 枠用。prop：物だけ、無地のグレー背景。"
       },
       "name": {
         "tooltip": "キャスト、衣装、場所、小道具のカード。空欄 = 最初のもの。"
@@ -2098,6 +2101,119 @@
       },
       "images": {
         "tooltip": "動画のフレーム。空にするとプロンプトだけから音を作ります。"
+      }
+    }
+  },
+  "LCH3Project": {
+    "description": "ワークフロー全体が保存するプロジェクトを選びます：リストから選ぶか、➕ new project。output/LC_H3 を新しい順に表示します。",
+    "inputs": {
+      "project": {
+        "tooltip": "あなたの Showrunner プロジェクト、新しい順。1 つ選ぶと、すべてそのフォルダーに保存されます。➕ new project は下の名前で新しく作ります。📂 No project：ワークフロー単体で動き、output/LC_H3/_No project に保存します。"
+      },
+      "new_name": {
+        "tooltip": "➕ new project のときだけ：新しいプロジェクトの名前。すでにあるプロジェクト名なら、それを開きます。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "プロジェクト名。すべての 📁 project 入力用（RefMod Maker、Load Video、Project Path ...）。"
+      }
+    }
+  },
+  "LCH3ProjectPath": {
+    "description": "Showrunner Suite のワークフローの保存先：output/LC_H3/<project>/ の中に、プロジェクト名で保存します。Story ボードと同じフォルダーの決まりなので、変わった文字も同じフォルダーに入ります。",
+    "inputs": {
+      "project": {
+        "tooltip": "Showrunner のプロジェクト名（📁 project の欄）。"
+      },
+      "folder": {
+        "tooltip": "プロジェクト内のフォルダー（voices、lines、cast/Anika ...）。空欄 = プロジェクトフォルダーそのもの、映画の隣。"
+      },
+      "name": {
+        "tooltip": "プロジェクト名の後ろに付きます：final -> <project>_final_00001。空欄 = プロジェクト名だけ。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "保存ノードの filename_prefix につなぎます。"
+      },
+      "1": {
+        "tooltip": "フォルダーの表記どおりのプロジェクト名。"
+      },
+      "2": {
+        "tooltip": "フォルダーだけ（LC_H3/<project>/<folder>）、フォルダー用ノード向け。"
+      }
+    }
+  },
+  "LCH3ProjectMovie": {
+    "description": "プロジェクトフォルダーから仕上げる映画を選びます：Make の下書き、または SR Redo で作ったより新しいやり直し。完成版（<project>_final）は選ばれません。",
+    "inputs": {
+      "project": {
+        "tooltip": "Showrunner のプロジェクト名。"
+      },
+      "draft": {
+        "tooltip": "LC H3 Make の動画：Make が先に動くので、これが見る前に新しい下書きがフォルダーにあります。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "いちばん新しい映画：下書き、またはより新しいやり直し。"
+      }
+    }
+  },
+  "LCH3ProjectSettings": {
+    "description": "この実行で使ったもの（モデル、テキストエンコーダー、VAE、LoRA、サンプラー、スケジューラー、ステップ数 ...）をプロジェクトフォルダーに記録します：settings/<workflow>.json と settings/history.jsonl。記録と表示だけです。",
+    "inputs": {
+      "project": {
+        "tooltip": "Showrunner のプロジェクト名（📁 project の欄）。空欄 = 保存せずに一覧だけ表示。"
+      },
+      "workflow": {
+        "tooltip": "どのワークフローか（showrunner、redo、voice、refmod ...）。それぞれ自分の設定ファイルを持ちます。"
+      },
+      "save": {
+        "tooltip": "every run：ファイルは常に最新の実行（SR Showrunner）。first run only：一度だけ書き、置き換えません（SR RefMod Maker）。never：何も書かず、このワークフローを Showrunner の実行と比べます（SR Redo、SR Voice Studio）。"
+      },
+      "after": {
+        "tooltip": "任意：ここに何かの出力をつなぐと、そのノードが動いた後に保存します。"
+      },
+      "metadata": {
+        "tooltip": "LC Save Metadata の metadata：プロンプト、シード、ステップ数、cfg、サンプラー、スケジューラー、サイズ、モデル。画像と同じ内容です。"
+      },
+      "optimizer": {
+        "tooltip": "LC Model Optimizer の要約：実際に読み込んだファイル（★ Recommended を解決済み）と使った高速化。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "この実行で使ったモデルと設定の一覧。"
+      }
+    }
+  },
+  "LCH3StorySuite": {
+    "description": "Showrunner Suite 用の LC H3 Story。プロジェクトは LC H3 Project 📁 から来ます：そこで選ぶと、そのストーリーがここに読み込まれます。ボードは output/LC_H3/<project>/ に自動で保存され、フォルダーにはストーリーが使うものすべてのコピーが入るので、フォルダーがプロジェクト全体です。旧 Story ノードのプロジェクトは最初に開いたときに変換されます（古い story.json は story_before_suite.json として残ります）。",
+    "inputs": {
+      "story": {
+        "tooltip": "キャスト、場所、ショットの JSON。ノード上で入力します。"
+      },
+      "max_shot_seconds": {
+        "tooltip": "このマシンが一度にレンダリングする最長のショット。長いショットはパートに分けて、前のパートから続けて作ります。"
+      },
+      "project": {
+        "tooltip": "LC H3 Project 📁 から。そこでプロジェクトを選ぶと、そのストーリーがここに読み込まれます。➕ new project は空のボードから始めます。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "LC H3 Make 用：ショットごとに 1 セグメント。"
+      },
+      "1": {
+        "tooltip": "キャストと場所の画像、声、録音したセリフ。LC H3 Make の refs 用。"
+      },
+      "2": {
+        "tooltip": "プロジェクトフォルダー名。"
+      },
+      "3": {
+        "tooltip": "直すところ。全部問題なければ空。"
       }
     }
   }

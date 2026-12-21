@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 import zipfile
 
 import folder_paths
@@ -94,7 +95,7 @@ def _json_files(folder: str, renders: bool) -> list:
         for f in files:
             p = os.path.join(root, f)
             rel = _rel(p, os.path.realpath(folder))
-            if f.lower().endswith(".json") and (renders or not _renders(rel)):
+            if f.lower().endswith(".json") and rel != "files.json" and (renders or not _renders(rel)):
                 out.append(p)
     return out
 
@@ -129,9 +130,9 @@ def _refs(data, dirs: dict, found: dict) -> None:
 def _models(data, refmods: set, loras: set) -> None:
     """The RefMods ("refmod" on a cast card) and LoRAs ("loras": [{"lora"}] on a shot) a project's JSON names."""
     if isinstance(data, dict):
-        rm = data.get("refmod")
-        if isinstance(rm, str) and rm.strip():
-            refmods.add(rm.strip())
+        for rm in (data.get("refmod"), data.get("outfit_refmod")):
+            if isinstance(rm, str) and rm.strip():
+                refmods.add(rm.strip())
         for x in data.get("loras") if isinstance(data.get("loras"), list) else []:
             if isinstance(x, dict) and str(x.get("lora") or "").strip():
                 loras.add(str(x["lora"]).strip())
@@ -180,6 +181,7 @@ def export_zip(project: str, renders: bool = False) -> tuple[str, str]:
     from .lc_h3_refmod import refmod_path
 
     rm_files = {n.replace("\\", "/"): refmod_path(n) for n in refmods}
+    rm_files = {n: p for n, p in rm_files.items() if not (p and _inside(p, rfolder))}  # the project's own go with its folder
     # a file inside the project folder travels with the folder itself
     extra = {k: v for k, v in found.items() if not _inside(v, rfolder)}
     os.makedirs(_EXPORTS, exist_ok=True)
@@ -189,7 +191,7 @@ def export_zip(project: str, renders: bool = False) -> tuple[str, str]:
         except OSError:
             pass
     out = os.path.join(_EXPORTS, f"{name}.zip")
-    files = 0
+    files, times = 0, {}
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as z:
         for root, _dirs_, fs in os.walk(folder):
             for f in fs:
@@ -197,6 +199,7 @@ def export_zip(project: str, renders: bool = False) -> tuple[str, str]:
                 rel = _rel(p, rfolder)
                 if (not renders and _renders(rel)) or f.endswith(".tmp"):
                     continue
+                times[rel] = os.path.getmtime(p)  # a zip's own dates are 2 s steps in local time: too rough for "changed since made"
                 z.write(p, "project/" + rel, compress_type=zipfile.ZIP_STORED if f.lower().endswith(STORED) else None)
                 files += 1
         for (base, rel), p in sorted(extra.items()):
@@ -208,7 +211,7 @@ def export_zip(project: str, renders: bool = False) -> tuple[str, str]:
             "format": FORMAT, "version": 1, "project": name, "renders": bool(renders),
             "made": datetime.datetime.now().isoformat(timespec="seconds"),
             "input_dir": dirs["input"], "output_dir": dirs["output"],
-            "project_files": files, "pictures": sorted(f"{b}/{r}" for b, r in extra),
+            "times": times, "project_files": files, "pictures": sorted(f"{b}/{r}" for b, r in extra),
             "refmods": sorted(rm_files), "loras": sorted(loras)}, indent=1, ensure_ascii=False))
     lost = [n for n, p in rm_files.items() if not p]
     print(f"[LC AV] exported {name}: {files} project files + {len(extra)} pictures + {len(rm_files) - len(lost)} RefMods -> {out}"
@@ -287,10 +290,85 @@ def _put_refmod(z, info, rel: str) -> str:
 
 def _fix_refmods(data, rename: dict):
     if isinstance(data, dict):
-        return {k: (rename.get(v.replace("\\", "/"), v) if k == "refmod" and isinstance(v, str) else _fix_refmods(v, rename)) for k, v in data.items()}
+        return {k: (rename.get(v.replace("\\", "/"), v) if k in ("refmod", "outfit_refmod") and isinstance(v, str) else _fix_refmods(v, rename)) for k, v in data.items()}
     if isinstance(data, list):
         return [_fix_refmods(v, rename) for v in data]
     return data
+
+
+def _fix_sig(sig: str, rename: dict, rm_rename: dict, old_dirs: dict, dirs: dict) -> str:
+    """A shot's signature ("Anika:pics/a.png:voice.wav|...") for this machine: the same file names the cards now have, or
+    every shot would come up as changed since made."""
+    for base in ("output", "input"):
+        old = (old_dirs.get(base) or "").rstrip("/\\")
+        if old:
+            for o in {old + "\\", old + "/", old.replace("\\", "/") + "/"}:
+                sig = sig.replace(o, dirs[base] + os.sep)
+    for a, b in sorted(rename.items(), key=lambda x: -len(x[0])):
+        sig = sig.replace(a.split("/", 1)[1], b.split("/", 1)[1])
+    for a, b in sorted(rm_rename.items(), key=lambda x: -len(x[0])):
+        sig = sig.replace(f":refmod:{a}", f":refmod:{b}").replace(":refmod:" + a.replace("/", "\\"), f":refmod:{b}")
+    return sig
+
+
+def _fix_sigs(data, *how):
+    if isinstance(data, dict):
+        return {k: (_fix_sig(v, *how) if k == "sig" and isinstance(v, str) else _fix_sigs(v, *how)) for k, v in data.items()}
+    return [_fix_sigs(v, *how) for v in data] if isinstance(data, list) else data
+
+
+def _restore_times(folder: str, members: list, times) -> None:
+    """The dates the files had on the computer they came from. "Made", "changed since made" and "join broken" all compare
+    them; with today's date on everything, an edited shot looked freshly made and good joins looked broken."""
+    times = times if isinstance(times, dict) else {}
+    for m, info in members:
+        if not m.startswith("project/"):
+            continue
+        rel = m.split("/", 1)[1]
+        p = os.path.join(folder, *rel.split("/"))
+        try:
+            t = float(times.get(rel) or time.mktime(info.date_time + (0, 0, -1)))
+            os.utime(p, (t, t))
+        except (OSError, ValueError, TypeError, OverflowError):
+            continue
+    if times:
+        return
+    # a zip from an older version: its dates are rounded, and in the other computer's time zone. A rolling take records
+    # the exact date of the ending it started from: the same moment, give or take both, means the same ending
+    for jf in _json_files(folder, True):
+        m = re.fullmatch(r"seg_(\d{3})\.json", os.path.basename(jf))
+        if not m:
+            continue
+        tail = os.path.join(os.path.dirname(jf), f"seg_{int(m.group(1)) - 1:03d}_tail.mp4")
+        try:
+            with open(jf, encoding="utf-8") as f:
+                from_t = float(json.load(f).get("from_tail_mtime") or 0)
+            gap = from_t - os.path.getmtime(tail)
+            if from_t and abs(gap) <= 15 * 3600 and abs(gap - round(gap / 900) * 900) <= 2.5:
+                os.utime(tail, (from_t, from_t))
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+
+
+def _own_files(folder: str, was: str, old_dirs: dict, dirs: dict) -> None:
+    """The project's own copies: its story points at this folder, and they stop following files of the other computer."""
+    from .lc_h3_project_files import _write, heal, ledger
+
+    files = {k: {a: b for a, b in v.items() if a != "from"} for k, v in ledger(folder).items()}
+    for e in files.values():
+        e["origin"] = _fix_sig(str(e.get("origin") or ""), {}, {}, old_dirs, dirs)
+    if files:
+        _write(folder, files)
+    path = os.path.join(folder, "story.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            story = json.load(f)
+    except (OSError, ValueError):
+        return
+    if heal(story, folder, was):
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(story, f, indent=1, ensure_ascii=False)
+        os.replace(path + ".tmp", path)
 
 
 def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
@@ -387,6 +465,7 @@ def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
         except Exception:
             continue
         data = _fix_refmods(_fix_paths(data, rename, old_dirs, dirs), rm_rename)
+        data = _fix_sigs(data, rename, rm_rename, old_dirs, dirs)
         rel = _rel(jf, os.path.realpath(folder))
         if isinstance(data, dict) and rel in ("project.json", "story.json", "plan.json", "assets/assets.json") \
                 and "project" in data:
@@ -394,6 +473,8 @@ def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
         with open(jf + ".tmp", "w", encoding="utf-8") as f:
             json.dump(data, f, indent=1, ensure_ascii=False)
         os.replace(jf + ".tmp", jf)
+    _own_files(folder, str(man.get("project") or ""), old_dirs, dirs)
+    _restore_times(folder, members, man.get("times"))  # last: the rewrites above date the json files today
     missing = []
     for p in man.get("pictures", []):
         base = p.split("/", 1)[0]

@@ -467,5 +467,14 @@ class LCFoley:
         return ({"waveform": wave, "sample_rate": _SR}, info)
 
 
+def unload():
+    """The Unload models button, /free, or ComfyUI short of VRAM: the next run loads the models again."""
+    _cache.clear()
+
+
+from .lc_av_vram import register as _register  # noqa: E402
+
+_register("Foley", unload)
+
 NODE_CLASS_MAPPINGS = {"LCFoley": LCFoley}
 NODE_DISPLAY_NAME_MAPPINGS = {"LCFoley": "LC Foley 🔊"}
