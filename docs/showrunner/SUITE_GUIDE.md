@@ -238,6 +238,9 @@ The workflows are in the LC AV pack's `workflows/Showrunner Suite` folder.
     - **sound:** sounds you can hear, nothing else: "rain on the glass, cups clinking, footsteps".
         - ✋ **Never write who speaks** ("nobody speaks", "no voices"). Naming speech makes H3 speak.
     - **room picture:** the place, **empty**.
+    - **🧭 room angles:** up to 3 more views of the same room, each one sent to H3 as its own picture. One picture and H3 invents the rest of the room (a white fireplace where yours is stone). Four and the room holds from every side. Best with Ref2VA.
+        - ⚠️ Separate pictures only. A 2x2 sheet in one picture comes out as a split screen.
+        - 💡 Have a 🌐 360? **🧭 from 360** cuts the other three sides out of it for you.
     - **🌐 360** (recommended): **one** panorama of the whole room. The Story cuts each shot's view out of it by itself.
         - Set it once: turn the viewer under the place until it shows what your wide shot shows (**📷 the wide shot faces**). Close-ups across a table get the reverse angle automatically.
 - **👜 Props:** only for an object that must look the same in every shot. ✋ Use the card's **exact words** in a shot's action ("Nova opens the red umbrella").
