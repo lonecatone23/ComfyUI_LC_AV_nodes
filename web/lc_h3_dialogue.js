@@ -11,6 +11,7 @@ const NEED = {
   zh: "需要 LC Vision：把 LC Vision Loader 接到 vision。",
   ja: "LC Vision が必要です：LC Vision Loader を vision につないでください。",
   ko: "LC Vision이 필요합니다: LC Vision Loader를 vision에 연결하세요.",
+  pt: "Precisa do LC Vision: ligue um LC Vision Loader em vision.",
 };
 const get = (id) => app.extensionManager?.setting?.get?.(id) ?? app.ui?.settings?.getSettingValue?.(id);
 const live = new Set();

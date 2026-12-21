@@ -6,7 +6,7 @@
  */
 import { app } from "../../scripts/app.js";
 
-const CODES = ["zh", "ja", "ko"];
+const CODES = ["zh", "ja", "ko", "pt"];
 const get = (id) => app.extensionManager?.setting?.get?.(id) ?? app.ui?.settings?.getSettingValue?.(id);
 
 function lang() {
