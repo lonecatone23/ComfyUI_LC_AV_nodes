@@ -193,6 +193,8 @@ def save_card(kind: str, card: dict, replace: bool = False) -> dict:
     files = {}
     rm = str(card.get("refmod") or "").replace("\\", "/")
     for key, v in slots:  # every file is checked before anything is written
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", str(key)):  # the key is the file's name in the card folder
+            raise ValueError(f"The card has a slot this Library can't save: {str(key)[:40]!r}")
         src = _pic_abs(v)
         if not src or not os.path.isfile(src):
             raise ValueError(f"The card's {key.replace('_', ' ')} file is gone: {v.get('filename')}")
@@ -211,6 +213,8 @@ def save_card(kind: str, card: dict, replace: bool = False) -> dict:
         while True:
             name = f"{key}{'' if k == 1 else f'_{k}'}{ext}"
             dest = os.path.join(folder, name)
+            if os.path.dirname(os.path.realpath(dest)) != os.path.realpath(folder):
+                raise ValueError(f"The card's {key} file would land outside its card folder.")
             if not os.path.exists(dest):
                 shutil.copyfile(src, dest)
                 break

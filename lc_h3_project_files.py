@@ -161,11 +161,21 @@ def _rm_keys(section: str, card: dict, sub: str):
 
 
 # ------------------------------------------------------------------ copying in
+def _within(folder: str, path: str) -> bool:
+    base = os.path.realpath(folder)
+    try:
+        return os.path.commonpath([os.path.realpath(path), base]) == base
+    except ValueError:  # another drive
+        return False
+
+
 def _put(folder: str, sub: str, stem: str, src: str) -> str:
     """Copies src to <folder>/<sub>/<stem>.ext. Never over another file (a take may have been made from it): a different
     one gets the next number. The same bytes are used as they are."""
     ext = os.path.splitext(src)[1].lower()
     d = os.path.join(folder, *sub.split("/"))
+    if not _within(folder, d) or os.path.dirname(os.path.realpath(os.path.join(d, stem + ext))) != os.path.realpath(d):
+        raise ValueError(f"{sub}/{stem}{ext} isn't inside this project.")  # a ledger path stays inside the project
     os.makedirs(d, exist_ok=True)
     k = 1
     while True:

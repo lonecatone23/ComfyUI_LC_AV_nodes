@@ -118,7 +118,7 @@ def _resolve(name: str) -> str:
                 return path
     except Exception:
         pass
-    if os.path.isabs(name) and os.path.isfile(name):  # a full path typed or linked in: worked before, keep it
+    if os.path.isabs(name) and os.path.isfile(name) and _inside(name, bases):  # a full path inside input/output/temp
         return name
     leaf = name.split("/")[-1]
     for base in bases:

@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.21 · **60 nodes**
+* **Version:** 0.7.22 · **60 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -293,7 +293,8 @@ LC Showrunner Library/
     - **🔞 NSFW** (off by default): lets the writer write adult scenes, the same rule as LC Vision's NSFW style tag.
 - **The board** under the shots: a tile per shot. ✅ made, ✏️ changed since it was made, ⚠ join broken (a keep-rolling shot whose shot before was remade), 🔒 locked. ▶ plays it, 🩹 repairs it (a new take that keeps its last moment, so the shot after it still joins), ↻ makes that one shot again and stops, 📌 on a paused frame sets that place's room anchor, 🖼 on a paused frame starts the next shot from it.
 - **▾** folds a shot to one line. The project bar stays pinned at the top.
-- **max_shot_seconds**: the longest shot this machine renders in one go (20 default). A longer shot is made in parts, each carrying on from the one before.
+- **max_shot_seconds**: the longest shot this machine renders in one go (20 default, up to 60). A longer shot is made in parts, each carrying on from the one before.
+    - 💡 One long take has no seams, so the face has fewer chances to drift. A 5090 makes 46 s in one go. Out of memory? Lower it or the size.
 - **H3 prompt** (under each shot): the shot's lines (Place, Camera, the timed action). The people, picture and sound sections are added around them when the shot is made. **↻** builds it from the cards again right now. **✎ Edit** lets you write the lines by hand: they go in as written, and changes to the cards stop changing it until you press **↶ Back to automatic**.
 - **✨ on a picture slot** (cast, outfit, place, 🌐 360, prop, 🖼 start, 🏁 end) makes that picture. The Story switches on the part of the workflow that makes it, keeps Make off, runs once and puts everything back. A blank card name never writes over a picture, and **↶** brings back the picture before (the last 8 are kept). Press it while the movie renders and the picture is queued after the shot rendering now; the movie carries on after it.
 - **📐 size** (under the project name) shows the size the project is made at. Change it and the next Run makes every shot made at the old size again. **💾 Save as** keeps a variant under a new name. **🆕 New** clears the board (it warns first when there is unsaved progress).

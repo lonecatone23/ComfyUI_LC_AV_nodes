@@ -2505,6 +2505,7 @@ class LCH3SegmentSave:
         if not getattr(latent, "is_nested", False):
             raise ValueError("[LC H3] Segment Save expects a MiniMax H3 AV latent.")
         video_lat, audio_lat = latent.unbind()[:2]
+        segment["folder"] = project_dir(segment.get("project", ""))  # always the project's own folder in output/LC_H3
         # the sampler's own latent, for LC H3 Upscale later (it works from the latent, not the mp4). Under its own name
         # until the old take is kept: written over the old one first, a kept take got the new take's latent
         os.makedirs(segment["folder"], exist_ok=True)

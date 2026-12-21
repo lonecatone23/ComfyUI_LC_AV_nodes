@@ -172,9 +172,16 @@ def _plain_speaker(m: dict) -> str:
 
 
 def _voice_meta(name: str, file: str = "") -> dict:
-    from .lc_dialogue import _find_voice
+    from .lc_dialogue import _find_voice, _voice_dirs
+    from .lc_h3_refs import inside_comfy
 
-    p = file if file and os.path.isfile(file) else _find_voice(name)
+    def _ok(f):  # only a voice file in ComfyUI's folders or a voice folder
+        if not f or not os.path.isfile(f):
+            return False
+        real = os.path.realpath(f)
+        return bool(inside_comfy(f)) or any(real.startswith(os.path.realpath(d) + os.sep) for d in _voice_dirs())
+
+    p = file if _ok(file) else _find_voice(name)
     j = os.path.splitext(p)[0] + ".json" if p else ""
     if j and os.path.isfile(j):
         try:

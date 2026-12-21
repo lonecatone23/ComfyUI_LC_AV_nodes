@@ -543,7 +543,7 @@ def _shot_seconds(shot: dict, max_s: float) -> tuple:
     if _rec(shot) and line_need and LINE_LEAD + line_need - 1.2 > max_s + 0.05:
         rec_s = line_need - 1.2
         warn.append(f"🛑 The recorded line is {rec_s:.1f} s and a shot is {max_s:g} s at most: the end is cut off. "
-                    + (f"Set max_shot_seconds to {math.ceil(rec_s + LINE_LEAD)}, or split" if rec_s + LINE_LEAD <= 30 else "Split")
+                    + (f"Set max_shot_seconds to {math.ceil(rec_s + LINE_LEAD)}, or split" if rec_s + LINE_LEAD <= 60 else "Split")
                     + " the recording over two shots.")
     return round(sec, 2), warn
 
@@ -1637,7 +1637,7 @@ class LCH3Story:
         return {
             "required": {
                 "story": ("STRING", {"default": json.dumps(EXAMPLE), "tooltip": "The cast, places and shots as JSON. Fill it in on the node."}),
-                "max_shot_seconds": ("FLOAT", {"default": 20.0, "min": 5.0, "max": 30.0, "step": 0.5,
+                "max_shot_seconds": ("FLOAT", {"default": 20.0, "min": 5.0, "max": 60.0, "step": 0.5,
                                                "tooltip": "The longest shot this machine renders in one go. A longer shot is made in parts, each carrying on from the one before."}),
             },
         }

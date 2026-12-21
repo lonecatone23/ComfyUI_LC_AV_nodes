@@ -213,6 +213,8 @@ The workflows are in the LC AV pack's `workflows/Showrunner Suite` folder.
 - **megapixels:** 0.82 = 1216 x 672 (16:9). 0.52 (960 x 544) is faster, but faces in wide shots get very small.
     - Keep one size for the whole project. Change it anyway and the next Run makes every shot made at the old size again (the **📐 size** line lists them).
     - 💡 Don't stress too much over quality here. Push out decent, but 1 MP just slows down what you can upscale in the end.
+- **max_shot_seconds** (on the board, 20): the longest shot made in one go, up to 60. Longer shots are made in parts that carry on from each other.
+    - 💡 One long take has no seams, so the face has fewer chances to drift. A 5090 makes 46 s in one go. Out of memory? Lower it or the size.
 - **Steps:** 8 with **10Eros Max 8-step Turbo**, the model this workflow ships with. The turbo is built in, so the Turbo LoRA stays off.
 - **Models:** leave the rest on **★ Recommended**. Stock H3 with the Pika Flex LoRA works well too, Singularity has voice issues.
 - **Storyboard creator:** **Krea 2** makes the card pictures, **MOSS** lays the shots out from your boxes. Leave both on **★ Recommended** unless you have your own.
