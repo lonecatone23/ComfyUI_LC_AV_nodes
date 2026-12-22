@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.23 · **60 nodes**
+* **Version:** 0.7.24 · **60 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
