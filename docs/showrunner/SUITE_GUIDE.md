@@ -37,7 +37,7 @@ The workflows are in the LC AV pack's `workflows/Showrunner Suite` folder.
 
 - **📁 Project** sits at the top of every workflow. Pick a project from the list, or **➕ new project** and type its name.
     - ✋ Pick from the list when the project already exists. A typo in a new name makes a new folder.
-- 💡 **📂 No project** uses a workflow on its own, like any other workflow. Files go to `output/LC_H3/_No project/` with plain names (redo_00001, voice_00001, etc.).
+- 💡 **📂 No project** uses a workflow on its own, like any other workflow. Files go to `output/LC_H3/_No project/` with plain names (redo_00001, Bree_00001, etc.).
 - **The folder is the archive.** It holds a copy of every picture, voice and RefMod the story uses. Zip it or move it and the whole project goes with it.
 - A project made with the old **LC H3 Story** node is converted the first time you pick it in SR Showrunner. One way: its old story is kept as `story_before_suite.json`.
 
