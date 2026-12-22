@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.25 · **60 nodes**
+* **Version:** 0.7.26 · **60 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -179,7 +179,7 @@ What LC Save Audio made shows in the list too, marked `[output]`. So do the pack
 
 Make a voice, give it feelings, and have a cast read a script. Everything is built in: no other packs.
 
-Example workflow: `LC Voice Studio V3.0 (Minimax)` (MiniMax H3), with a guided tour.
+Example workflow: `SR Voice Studio V1.0.2` (MiniMax H3), with a guided tour.
 
 ### 🛑🚫✋ Read first
 
@@ -373,7 +373,7 @@ LC Showrunner Library/
     - 💡 Wire **LC Relay VSR Upscale**'s **relay** into Join and Join's **relay** into **LC Save Video**: the upscale never sits in RAM.
 - **max_resolution**: the highest resolution the new part renders at (long side). Join scales it back to your clip's size.
 - 💡 Bright, even light (sky, white walls) shows a slight darkening first. **LC Color Match** at 1.0 (reference = your clip) clears it.
-- Example workflow: `H3 Extend V1.2` (with a guided tour).
+- Example workflow: `H3 Extend V2.0.1` (with a guided tour).
 
 **LC H3 Face Pass (BETA) 🙂**
 - ⚠️ **Experimental.** It does one job: small, far faces that garble when they talk (medium and wide shots).
@@ -419,13 +419,13 @@ LC Showrunner Library/
 - ⚠️ **Disclaimer:** you are responsible for what you make with it. I am not responsible for how you use it.
 
 **Swap a person, copy the moves 🎭🕺**
-- `H3 Character Swap V2.0`: swaps one person in a real clip for the person in your picture.
-- `H3 Motion Transfer V2.0`: the person in your picture does the moves from a real clip.
+- `H3 Character Swap V2.1`: swaps one person in a real clip for the person in your picture.
+- `H3 Motion Transfer V2.0.1`: the person in your picture does the moves from a real clip.
 - Both come with notes and a guided tour. They need this version or newer, for **LC Load Video**'s trim bar.
 - LC H3 Clip Window is deprecated: the trim bar does its job. It's hidden from search, and old workflows that use it still run.
 
 **Lip sync 🎙**
-- Example workflow: `H3 Lip Sync Long Movie V1.0` (with a guided tour). Make the recording in `LC Voice Studio V3.0 (Minimax)`: its saved scene carries each line's tone.
+- Example workflow: `H3 Lip Sync Long Movie V1.0.1` (with a guided tour). Make the recording in `SR Voice Studio V1.0.2`: its saved scene carries each line's tone.
 
 **LC H3 Line Cuts (BETA) 🎙**
 - One long recording (a monologue, an LC H3 Dialogue scene, a real voice) lip-synced over a chain of H3 clips: **LC H3 Audio Sync** on the first clip, **LC H3 Extend** on every clip after it.
