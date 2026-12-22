@@ -971,6 +971,38 @@ def _behind_outfit(story: dict, shot: dict, names: list) -> str:
     return f", {other} wearing {notes}" if notes else ""
 
 
+def _count_pictures(story: dict, plan: dict, previews: list) -> None:
+    """How many reference pictures each shot sends, on the card before anything runs: picked by the same code that
+    picks them for the render, from the cards alone (no file is opened). A keep-rolling part sends none."""
+    from .lc_h3_refs import MAX_PICTURES
+    from .lc_h3_segment import _cast_names, _place_groups, _shot_refs
+
+    try:
+        items = [{**x, "n": k + 1} for k, x in enumerate(ref_items(story))]
+        refs = {"pictures": [x for x in items if x["kind"] == "image"], "audios": [x for x in items if x["kind"] == "audio"]}
+        names = _cast_names(plan)
+        one_place = len({g for g in _place_groups(plan) if g is not None}) <= 1
+        most = {}
+        for seg in plan["shots"]:
+            if seg["mode"] == "CONTINUE":
+                continue
+            sub = _shot_refs(refs, seg, seg.get("style") or plan.get("style", ""), names, one_place)
+            most[seg["shot"]] = max(most.get(seg["shot"], 0), len((sub or {}).get("pictures", [])))
+    except Exception as e:  # a count is never worth stopping a save
+        print(f"[LC H3] Story: the picture count was skipped ({type(e).__name__}: {e})")
+        return
+    for p in previews:
+        n = most.get(p["shot"])
+        if n is None:
+            continue
+        p["pictures"], p["pictures_max"] = n, MAX_PICTURES
+        if n > MAX_PICTURES:
+            w = (f"⚠️ {n} reference pictures go into this shot. H3 is built for {MAX_PICTURES}: fewer people in the shot, "
+                 "or RefMods with fewer angles, hold better.")
+            p["warnings"].append(w)
+            plan["warnings"].append(f"Shot {p['shot']}: {w}")
+
+
 def build_plan(story: dict, max_s: float = 20.0) -> tuple:
     """story -> (plan for LC H3 Segment, per-shot preview list, warnings)."""
     story = inherit_rolls(story)  # a keep-rolling card takes the framing and place of the cut before it
@@ -1221,6 +1253,7 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
             "cast": [{"name": str(c["name"]).strip(), "who": str(c.get("who") or "person")} for c in cast],
             "segments": len(plan_shots), "shots": plan_shots, "warnings": warnings, "missing_refmods": missing_refmods(story),
             "created": time.strftime("%Y-%m-%d %H:%M:%S")}
+    _count_pictures(story, plan, previews)  # plan["warnings"] is this same list
     return plan, previews, warnings
 
 
@@ -1248,7 +1281,7 @@ def missing_refmods(story: dict) -> list:
     return out
 
 
-def build_refs(story: dict):
+def ref_items(story: dict) -> list:
     """The cast and place cards as the Reference Assembler's items, built the same way it builds them."""
     items = []
     robe = wardrobe(story)
@@ -1348,6 +1381,11 @@ def build_refs(story: dict):
     for shot, place, v, f in cut_views(story):
         items.append({"id": f"{shot.get('id')}_view", "kind": "image", "file": f, "role": "view",
                       "name": _view_name(place, shot), "note": v["behind"] or str(place.get("description") or "")})
+    return items
+
+
+def build_refs(story: dict):
+    items = ref_items(story)
     if not items:
         return None, ""
     refs, warn = _build_refs(json.dumps({"items": items}))

@@ -1,4 +1,5 @@
 {
+ "Reference pictures this shot sends to H3: people, outfits, the place, props. H3 is built for 9 at most, and fewer hold better.": "이 샷이 H3에 보내는 참조 이미지 수: 인물, 의상, 장소, 소품. H3는 최대 9장까지이며, 적을수록 더 안정적입니다.",
  "0 = what the wide shot shows, 90 = right side, -90 = left side, 180 = behind the camera": "0 = 와이드 샷에 보이는 방향, 90 = 오른쪽, -90 = 왼쪽, 180 = 카메라 뒤",
  "A 360 panorama of this place (2:1, e.g. 2048 x 1024). Each shot then aims its own camera angle in it.": "이 장소의 360 파노라마(2:1, 예: 2048 x 1024). 각 샷이 그 안에서 자기 카메라 각도를 정합니다.",
  "A simple name: red cocktail dress, yoga outfit, gym clothes. Never a list of pieces (shoes and pants pull close-ups wide). With a picture, this name is all H3 reads; the picture carries the rest. Pick it on a shot with 👗, or name it in the action.": "간단한 이름: red cocktail dress, yoga outfit, gym clothes. 아이템을 나열하지 마세요(신발과 바지는 클로즈업을 넓게 만듭니다). 사진이 있으면 H3는 이 이름만 읽고 나머지는 사진이 맡습니다. 샷에서 👗로 고르거나 동작에 이름을 쓰세요.",

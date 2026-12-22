@@ -148,6 +148,23 @@ def close_angle(angle: str) -> bool:
     return angle in ("face", "headshot", "three_quarter") or angle.startswith("head_")
 
 
+_SHOWS_BACK = re.compile(
+    r"\b(from behind|turn(s|ed|ing)? (a)?round|turn(s|ed|ing)? away|walk(s|ed|ing)? (away|off|out)|storm(s|ed|ing)? (off|out)"
+    r"|exits?|(her|his|their) back|back to(ward)? (the )?camera|over[- ](the[- ])?(\w+'s )?shoulder|spin(s|ning)?|twirl(s|ing)?)\b", re.I)
+
+
+def outfit_angles(angles: list, action: str) -> set:
+    """Which angles of an outfit RefMod a shot gets (positions in the list): the front, plus the back when the action
+    shows it. Every angle of two people's outfits put 15 pictures in one shot; H3 is built for 9."""
+    if len(angles) < 2:
+        return set(range(len(angles)))
+    front = next((angles.index(a) for a in ("front", "full_body", "three_quarter") if a in angles), 0)
+    keep = {front}
+    if "back" in angles and _SHOWS_BACK.search(action or ""):
+        keep.add(angles.index("back"))
+    return keep
+
+
 def members(name) -> list:
     """[{i, name, kind, angle}] of a RefMod, from its header only (no tensors read)."""
     from safetensors import safe_open

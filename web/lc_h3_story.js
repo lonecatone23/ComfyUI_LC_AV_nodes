@@ -1157,7 +1157,7 @@ function paintPreview(node) {
     const sec = node.__lcst.wrap.querySelector(`[data-s="${i}"][data-f="seconds"]`);
     if (sec) sec.placeholder = `auto ${s.seconds.toFixed(1)} s`;
     const w = node.__lcst.wrap.querySelector(`[data-warn="${i}"]`);
-    if (w) w.innerHTML = (s.warnings || []).map((x) => `<div class="${x.startsWith("🛑") ? "lcst-stop" : "lcst-warn"}">${esc(x)}</div>`).join("");
+    if (w) w.innerHTML = (s.pictures ? `<div class="lcst-tip" title="Reference pictures this shot sends to H3: people, outfits, the place, props. H3 is built for 9 at most, and fewer hold better." style="cursor:help">🖼 ${s.pictures} / ${s.pictures_max}</div>` : "") + (s.warnings || []).map((x) => `<div class="${x.startsWith("🛑") ? "lcst-stop" : "lcst-warn"}">${esc(x)}</div>`).join("");
     const pv = node.__lcst.wrap.querySelector(`[data-pv="${i}"]`);
     if (pv && !node.__lcstEditing?.has(getData(node).shots[i]?.id)) paintPrompt(node, pv, s, i);
   }

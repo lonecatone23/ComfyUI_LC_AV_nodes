@@ -1357,6 +1357,14 @@ def _shot_refs(refs: dict, shot: dict, style: str, genders: dict | None = None, 
         sub["pictures"] = [{**q, "n": k + 1} for k, q in enumerate(
             q for q in sub["pictures"]
             if not q.get("refmod") or q["role"] == "outfit" or close_angle(q["refmod"].get("angle", "")) or not (tight or q["name"] in dressed))]
+        # 👗 an outfit RefMod sends its front, and its back only when the action shows it
+        from .lc_h3_refmod import outfit_angles
+        skip = set()
+        for key in {(q["name"], q["id"]) for q in sub["pictures"] if q["role"] == "outfit" and q.get("refmod")}:
+            at = [k for k, q in enumerate(sub["pictures"]) if q["role"] == "outfit" and q.get("refmod") and (q["name"], q["id"]) == key]
+            keep_at = outfit_angles([sub["pictures"][k]["refmod"].get("angle", "") for k in at], action)
+            skip |= {k for j, k in enumerate(at) if j not in keep_at}
+        sub["pictures"] = [{**q, "n": n + 1} for n, q in enumerate(q for k, q in enumerate(sub["pictures"]) if k not in skip)]
     # a recorded line is locked into the sound at its second, not sent as <Audio n> as well (H3 plays a fully_copy
     # reference from 0 s, so the line came out twice)
     from .lc_h3_refs import sentences as _ref_sentences

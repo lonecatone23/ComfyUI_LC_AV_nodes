@@ -29,7 +29,7 @@ The workflows are in the LC AV pack's `workflows/Showrunner Suite` folder.
 - 🛑🚫✋ **Do not manually bypass anything!** There are switches for everything.
 - ⚠️ It's a long job on a big model. 32 GB of VRAM is comfortable. Less works, just slower.
 
-**Needs:** ComfyUI_LC_AV_nodes, ComfyUI_LC123_nodes, ComfyUI_LC_MaskMaker_nodes, comfyui-krea2edit, ComfyUI-KJNodes, ComfyUI-MiniMax-H3-Turbo, ComfyUI-MiniMaxH3-Director (the live preview) and ComfyLiterals. ComfyUI_LC_Vision_nodes is optional (the story writer, fix_tones, the Reviewer).
+**Needs:** ComfyUI_LC_AV_nodes, ComfyUI_LC123_nodes, ComfyUI_LC_MaskMaker_nodes, comfyui-krea2edit, ComfyUI-KJNodes, ComfyUI-MiniMax-H3-Turbo, [ComfyUI-MiniMaxH3-Director](https://github.com/seesee75-commits/ComfyUI-MiniMaxH3-Director) (the live preview) and ComfyLiterals. SR RefMod Maker also needs ComfyUI_LC_ModelBuilder_nodes (the face match) and [rgthree-comfy](https://github.com/rgthree/rgthree-comfy). ComfyUI_LC_Vision_nodes is optional (the story writer, fix_tones, the Reviewer).
 
 ---
 

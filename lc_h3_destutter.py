@@ -26,14 +26,31 @@ HOLD = 0.6        # a step under 60% of the steps around it is held
 MOVING = 0.25     # ...when the steps around it move at least this far (px on a 256 wide copy)
 CUT = 4.0         # a step 4x the steps around it is a hard cut
 MIN_HOLDS = 6     # auto: a shot needs this many holds...
+THREADS = 12      # the flow check runs on small pictures: more CPU threads than this only wait on each other
 SHARE = 0.08      # ...on 8% or more of its moving steps...
 LOCK = 0.6        # ...with 60% or more of them on the same step of the 4-frame cycle
 
 
 def _motion(images):
-    """Motion of each step (frame i -> i+1), optical flow on a 256 wide grey copy: px per step."""
+    """Motion of each step (frame i -> i+1), optical flow on a 256 wide grey copy: px per step. On a machine with a lot
+    of cores (a rented pod) the threads are capped: 406 frames took 6 minutes uncapped, under 30 s at 12."""
     import cv2
 
+    cv_was, torch_was = cv2.getNumThreads(), torch.get_num_threads()
+    if cv_was > THREADS:
+        cv2.setNumThreads(THREADS)
+    if torch_was > THREADS:
+        torch.set_num_threads(THREADS)
+    try:
+        return _flow(images, cv2)
+    finally:
+        if cv_was > THREADS:
+            cv2.setNumThreads(cv_was)
+        if torch_was > THREADS:
+            torch.set_num_threads(torch_was)
+
+
+def _flow(images, cv2):
     n, h, w = images.shape[:3]
     sh = max(2, int(h * 256 / w) // 2 * 2)
     out, prev = [], None
