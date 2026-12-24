@@ -29,7 +29,7 @@ from comfy_extras.nodes_minimax_h3 import MiniMaxH3ReferenceToVideo
 
 from .lc_h3_story import LINE_LEAD, LINE_TAIL, MIN_SECONDS, WORDS_PER_SECOND
 from .lc_h3_voice import LANGUAGES
-from .lc_loudness import gain_to_lufs, limit
+from .lc_loudness import cut_h3_tones, cut_lows, gain_to_lufs, limit
 
 NODE_ID = "LCH3Dialogue"
 NODE_DISPLAY_NAME = "LC H3 Dialogue 🎭 (BETA)"
@@ -42,6 +42,26 @@ MIN_S, MAX_S = 3.0, 15.0
 GAP_S = 0.35
 LINE_RE = re.compile(r"^\s*\[([^\]|]+)(?:\|([^\]]*))?\]\s*(.+?)\s*$")
 TAGS = sorted({v[0] for v in LANGUAGES.values()})
+# a line's volume follows the tone it is written with
+_WHISPER = re.compile(r"whisper\w*|\bhushed\b|under (?:his|her|their|the|my|your) breath|sotto voce|sus+urr\w*|chuchot\w*|flüster\w*|"
+                      r"耳语|低语|悄声|ささや|囁|ひそひそ|속삭", re.I)
+_SHOUT = re.compile(r"\b(?:shout|yell|scream|holler|bellow|roar)(?:s|ed|ing)?\b|at the top of (?:his|her|their|the|my|your) (?:lungs|voice)|"
+                    r"\bgrit(?:o|os|a|ando|ado)\b|\bcri(?:e|ant)\b|\bschrei\w*|大喊|喊叫|尖叫|怒吼|叫ん|叫び|怒鳴|외치|외침|소리치|고함", re.I)
+# "not whispering", "holding back a scream": the word is there, the volume is not
+_NOT_YET = re.compile(r"(?:\bnot|\bno|\bnever|\bwithout|n't|\babout to|\balmost|\bnearly|\bclose to|\bready to|\bwants? to|\bholding (?:back|in)|"
+                      r"\bhoarse from|\bfrom)\s+(?:\w+\s+){0,2}$", re.I)
+# only a part of the line ("a whisper on 'Me'", "rising to a shout"): the line as a whole stays at the normal volume
+_PART = re.compile(r"\bthen\b|\bris(?:es|ing)\b|\bbuild(?:s|ing)\b|\bbreak(?:s|ing) into\b|\bturn(?:s|ing) into\b|\bends? (?:in|on|with)\b|\bon ['\"‘“]", re.I)
+
+
+def _loud_kind(tone: str) -> str:
+    """"whisper", "shout" or "" (normal) from the tone a line is written with."""
+    tone = str(tone or "")
+    said = [k for k, rx in (("whisper", _WHISPER), ("shout", _SHOUT))
+            if any(not _NOT_YET.search(tone[:m.start()]) for m in rx.finditer(tone))]
+    return said[0] if len(said) == 1 and not _PART.search(tone) else ""
+
+
 _TAKES: dict = {}  # take key -> (waveform (1, n) float32, sample rate): a changed line redoes only itself
 
 
@@ -437,13 +457,20 @@ class LCH3Dialogue:
                                    "nothing after it: H3 fills the rest of the shot."}),
                 "tail": ("FLOAT", {"default": LINE_TAIL, "min": 0.0, "max": 3.0, "step": 0.05, "tooltip": "Cue sheet only: "
                                    "seconds of picture after the voice ends. Shots never go under 3 s."}),
-                "level": ("BOOLEAN", {"default": True, "tooltip": "Brings every line to the same loudness (level_lufs), "
-                                      "with a peak limiter. H3 takes can land 5 to 6 dB apart."}),
+                "level": ("BOOLEAN", {"default": True, "tooltip": "Sets each line's volume from its tone: normal lines "
+                                      "match, whispers sit under them (whisper_db), shouts over them (shout_db). The scene "
+                                      "then goes to level_lufs with a peak limiter. Off = H3's own volume."}),
                 "level_lufs": ("FLOAT", {"default": -16.0, "min": -36.0, "max": -6.0, "step": 0.5,
                                          "tooltip": "-16 for online video. -23 for broadcast."}),
                 "room_fill": ("BOOLEAN", {"default": True, "tooltip": "Fills the gaps and pauses with room tone taken from the "
                                           "takes, so the room does not drop to dead silence between lines. Scene only: the "
                                           "clips stay as they are."}),
+                "whisper_db": ("FLOAT", {"default": -8.0, "min": -20.0, "max": 0.0, "step": 0.5,
+                                         "tooltip": "With level on: how far a whispered line sits under the normal ones. A "
+                                                    "line is a whisper when its tone says so ([Name|a quiet whisper])."}),
+                "shout_db": ("FLOAT", {"default": 7.0, "min": 0.0, "max": 12.0, "step": 0.5,
+                                       "tooltip": "With level on: how far a shouted line sits over the normal ones. A line is "
+                                                  "a shout when its tone says shouting, yelling or screaming."}),
             },
         }
 
@@ -469,7 +496,8 @@ class LCH3Dialogue:
 
     def make(self, model, clip, video_vae, audio_vae, voices, script, seed, steps=8, sampler_name="res_multistep",
              scheduler="simple", vision=None, fix_tones=True, fix_text=True, room="quiet indoor room tone.",
-             gap=GAP_S, lead=LINE_LEAD, tail=LINE_TAIL, level=True, level_lufs=-16.0, room_fill=True):
+             gap=GAP_S, lead=LINE_LEAD, tail=LINE_TAIL, level=True, level_lufs=-16.0, room_fill=True,
+             whisper_db=-8.0, shout_db=7.0):
         p = {"fl2va_clip": clip, "video_vae": video_vae, "audio_vae": audio_vae, "total_steps": int(steps),
              "sampler_name": sampler_name, "scheduler": scheduler}
         room = (room or "").strip() or "quiet indoor room tone."
@@ -489,6 +517,7 @@ class LCH3Dialogue:
             ln["desc"] = _plain_speaker(m)
             ln["language"] = _language(ln["line"], m.get("language", "English") if m.get("language") in TAGS else "English")
             ln["changed"] = ""
+            ln["loud"] = _loud_kind(ln["tone"])  # from the tone as written, before fix_tones rewords it
 
         notes = []
         if vision is not None and (fix_tones or fix_text):
@@ -552,13 +581,16 @@ class LCH3Dialogue:
                 while len(_TAKES) > 96:
                     _TAKES.pop(next(iter(_TAKES)))
             pbar.update(1)
-            raw = w
+            w = raw = cut_h3_tones(w, sr)
             w = _trim(w, sr)
+            if ln["loud"] == "whisper" and w.shape[1]:
+                w = cut_lows(w, sr)
             g_db = 0.0
             if level and w.shape[1]:
-                g_db = gain_to_lufs(w, sr, float(level_lufs))
-                w = limit(w * 10 ** (g_db / 20.0), sr, -1.0)[0]
-                levels.append(f"{g_db:+.1f} dB")
+                step = {"whisper": float(whisper_db), "shout": float(shout_db)}.get(ln["loud"], 0.0)
+                g_db = gain_to_lufs(w, sr, float(level_lufs) + step)
+                w = w * np.float32(10 ** (g_db / 20.0))
+                levels.append(f"{ln['loud']} {step:+g} dB" if ln["loud"] else "normal")
             if room_fill:
                 pool.append(_quiet(raw, sr) * 10 ** (g_db / 20.0))
             if sr_out is None:
@@ -584,13 +616,21 @@ class LCH3Dialogue:
             parts.append(("gap", int(round(pending_pause * sr_out))))
             t += pending_pause
 
+        if level and levels:
+            # one volume change for the whole scene, then the peaks. Shouts push the scene up, so it comes down as one;
+            # it never goes up: a scene of only whispers stays quiet
+            scene_db = min(0.0, gain_to_lufs(np.concatenate(clips, axis=1), sr_out, float(level_lufs)))
+            done = [limit(c * np.float32(10 ** (scene_db / 20.0)), sr_out, -1.0)[0] if c.shape[1] else c for c in clips]
+            left = iter(done)
+            parts = [x if isinstance(x, tuple) else next(left) for x in parts]
+            clips, pool = done, [q * np.float32(10 ** (scene_db / 20.0)) for q in pool]
         bed_pool = np.concatenate(pool) if pool else np.zeros(0, np.float32)
         rng = np.random.default_rng(int(seed))
         filled = room_fill and len(bed_pool) >= int(0.25 * (sr_out or 1))
         wave = np.concatenate([(_room_bed(bed_pool, x[1], sr_out, rng) if filled else np.zeros((1, x[1]), np.float32))
                                if isinstance(x, tuple) else x for x in parts], axis=1)
         if level and levels:
-            notes.append(f"Levelled to {float(level_lufs):g} LUFS: " + ", ".join(levels))
+            notes.append(f"Volume by tone, scene at {float(level_lufs):g} LUFS: " + ", ".join(levels))
         if room_fill:
             notes.append(f"Gaps filled with room tone ({len(bed_pool) / (sr_out or 1):.1f} s gathered from the takes)." if filled
                          else "Too little room tone in the takes: gaps left silent.")

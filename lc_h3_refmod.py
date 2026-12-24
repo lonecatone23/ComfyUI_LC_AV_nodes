@@ -42,15 +42,39 @@ except Exception:
 
 
 def _files():
-    """Every RefMod in models/refmods and the LC Showrunner Library (hidden "_" folders left out)."""
+    """Every RefMod in models/refmods and the LC Showrunner Library (hidden "_" folders left out), then the ones made
+    with 📂 No project (output/LC_H3/_No project)."""
     try:
         names = folder_paths.get_filename_list(FOLDER)
     except Exception:
-        return []
+        names = []
     names = [n for n in names if n.lower().endswith(".safetensors")]
     if lc_library:
         names = [n for n in names if not lc_library.hidden(n)]
-    return sorted(dict.fromkeys(n.replace("\\", "/") for n in names), key=str.lower)
+    return sorted(dict.fromkeys(n.replace("\\", "/") for n in names), key=str.lower) + _no_project_files()
+
+
+def _no_project_dir() -> str:
+    from .lc_h3_project_settings import NO_FOLDER
+
+    return os.path.join(folder_paths.get_output_directory(), "LC_H3", NO_FOLDER)
+
+
+def _no_project_files() -> list:
+    """RefMods made with 📂 No project, named like a project's own (LC_H3/_No project/cast/...)."""
+    out_dir = folder_paths.get_output_directory()
+    found = [os.path.relpath(os.path.join(d, f), out_dir).replace("\\", "/")
+             for d, _dirs, fs in os.walk(_no_project_dir()) for f in fs if f.lower().endswith(".safetensors")]
+    return sorted(found, key=str.lower)
+
+
+def _project_wired(prompt, unique_id) -> bool:
+    """Is a node plugged into the Maker's project input? 📁 Project sends "" for 📂 No project, the same as an unwired,
+    empty box, but only the first one promises output/LC_H3/_No project."""
+    try:
+        return isinstance(prompt[str(unique_id)]["inputs"].get("project"), list)
+    except (KeyError, TypeError, AttributeError):
+        return False
 
 
 def _find(name):
@@ -74,6 +98,8 @@ def _find(name):
     base = os.path.basename(name).lower()
     for f in _files():
         if os.path.basename(f).lower() == base:
+            if f.startswith("LC_H3/"):
+                return _find(f)
             try:
                 p = folder_paths.get_full_path(FOLDER, f.replace("/", os.sep)) or folder_paths.get_full_path(FOLDER, f)
             except Exception:
@@ -498,6 +524,15 @@ def save_bundle(path, name, items, description=""):
     return path
 
 
+def _all_names(names) -> str:
+    """The angle names as one comma list. They come as one text ('face, side, back'), or one per picture through LC Preview
+    Gate, where a dropped picture takes its name with it."""
+    if not isinstance(names, list):
+        return str(names or "")
+    texts = [str(n or "") for n in names]
+    return texts[0] if len(set(texts)) == 1 else ",".join(texts)
+
+
 class LCH3RefModMaker:
     @classmethod
     def INPUT_TYPES(cls):
@@ -528,6 +563,7 @@ class LCH3RefModMaker:
                 "proof_sheet": ("BOOLEAN", {"default": True, "tooltip": "Also save every angle full size on one captioned sheet, "
                                             "<name>_proof.jpg next to the RefMod, to check before you use it. Only when save is on."}),
             },
+            "hidden": {"prompt": "PROMPT", "unique_id": "UNIQUE_ID"},
         }
 
     INPUT_IS_LIST = True
@@ -544,9 +580,9 @@ class LCH3RefModMaker:
                    "ComfyUI-MiniMaxH3Mod reads too.")
 
     def make(self, pictures, vae, name, names, short_edge, save, voice=None, audio_vae=None, voice_seconds=None,
-             subfolder=None, overwrite=None, project=None, proof_sheet=None):
+             subfolder=None, overwrite=None, project=None, proof_sheet=None, prompt=None, unique_id=None):
         one = lambda v, d=None: (v[0] if isinstance(v, list) and v else (d if isinstance(v, list) or v is None else v))
-        vae, name, names, short_edge, save = one(vae), one(name, ""), one(names, ""), one(short_edge, 1024), one(save, True)
+        vae, name, names, short_edge, save = one(vae), one(name, ""), _all_names(names), one(short_edge, 1024), one(save, True)
         voice, audio_vae, voice_seconds, subfolder = one(voice), one(audio_vae), one(voice_seconds, 20.0), one(subfolder, "")
         overwrite = one(overwrite, True)
         proof_sheet = one(proof_sheet, True)
@@ -590,6 +626,9 @@ class LCH3RefModMaker:
 
                 root = os.path.dirname(os.path.dirname(project_dir(project)))
                 folder = os.path.join(project_dir(project), sub)
+            elif _project_wired(one(prompt), one(unique_id)):  # 📁 Project on 📂 No project
+                root = folder_paths.get_output_directory()
+                folder = os.path.join(_no_project_dir(), sub)
             else:
                 root = folder_paths.get_folder_paths(FOLDER)[0]
                 folder = os.path.join(root, sub)

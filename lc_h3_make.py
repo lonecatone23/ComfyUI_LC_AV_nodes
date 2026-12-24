@@ -180,6 +180,23 @@ class LCH3Make:
                     disk = json.load(f)
                 more = sorted(changed_since_made(folder, disk) - _locked(folder))
 
+        elif make == "next segment":  # nothing left to make, but a shot was moved or removed: the movie is joined again
+            from . import lc_h3_takes as takes
+
+            folder = project_dir(plan.get("project", ""))
+            shots = plan.get("shots") or []
+            if shots and all(_is_done(folder, k) for k in range(1, len(shots) + 1)):
+                with open(os.path.join(folder, "plan.json"), encoding="utf-8") as f:
+                    disk = json.load(f)
+                if not takes.movie_is_current(folder, disk):
+                    try:
+                        movie = takes.join_movie(folder, crf, extra_pnginfo)
+                        msg = "🎬 The movie was joined again: the order or the shots had changed."
+                    except (ValueError, OSError) as exc:
+                        movie, msg = "", f"⚠️ {exc}"
+                    print(f"[LC H3] Make: {msg}")
+                    return {"ui": {"text": [msg]}, "result": (movie, None, msg)}
+
         maker = LCH3Segment()
         maker.keep_seed = bool(fixed_seed)  # a redo reseeds a repeated seed; with fixed_seed the repeat is the point
         built = maker.build(plan, p["fl2va_clip"], p["video_vae"], p["audio_vae"], index, width, height, seed, carry_on_line,

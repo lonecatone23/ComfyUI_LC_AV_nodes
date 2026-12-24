@@ -1218,7 +1218,7 @@
     }
   },
   "LCVoiceClean": {
-    "description": "人声录音的降噪、去齿音和柔和噪声门。每一级都有单独的强度。",
+    "description": "人声的降噪、去齿音、柔和噪声门、去除 H3 高频音和最终音量。每一级都有单独的强度。",
     "inputs": {
       "noise_reduction": {
         "tooltip": "去除稳定噪声（嘶声、嗡声、风扇、雨声）。0 = 关，0.5 = 最多 -12 dB，1 = 最多 -25 dB。太高会有水声感。"
@@ -1231,6 +1231,12 @@
       },
       "gate_floor_db": {
         "tooltip": "噪声门把间隙压低多少。0 = 关闭噪声门。-30 保留自然的房间底噪。"
+      },
+      "h3_tones": {
+        "tooltip": "去除 MiniMax H3 在人声里留下的轻微高频音（4 到 15 kHz 之间每 1000 Hz 一个）。人声本身不变。"
+      },
+      "loudness": {
+        "tooltip": "最终音量（LUFS），整段只做一次音量调整，峰值限制在 -1 dB。-16 用于视频和社交平台，-14 用于音乐平台，-23 用于广播。0 = 不改变音量。"
       }
     }
   },
@@ -1673,13 +1679,19 @@
         "tooltip": "仅用于 cue sheet：嗓音结束后的画面秒数。镜头不会短于 3 秒。"
       },
       "level": {
-        "tooltip": "把每句调到同样的响度（level_lufs），带峰值限制器。H3 片段之间可能相差 5 到 6 dB。"
+        "tooltip": "按语气设置每句的音量：普通句子一致，耳语更轻（whisper_db），喊叫更响（shout_db）。然后整个场景调到 level_lufs，并限制峰值。关 = H3 自己的音量。"
       },
       "level_lufs": {
         "tooltip": "网络视频用 -16。广播用 -23。"
       },
       "room_fill": {
         "tooltip": "用从片段里取出的房间底噪填充间隙和停顿，句与句之间不会掉进死寂。只作用于场景：各个片段保持原样。"
+      },
+      "whisper_db": {
+        "tooltip": "level 开启时：耳语比普通句子低多少。语气里写明才算耳语（[Name|a quiet whisper]）。"
+      },
+      "shout_db": {
+        "tooltip": "level 开启时：喊叫比普通句子高多少。语气里写明 shouting、yelling 或 screaming 才算喊叫。"
       }
     },
     "outputs": {

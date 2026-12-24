@@ -2,7 +2,7 @@
 
 Make a short movie with MiniMax H3: you write the story on one node, give every person and place a picture, and press **Run**. Showrunner renders the shots one after another and joins them into one movie with sound and dialogue.
 
-> 💡 **Using the Showrunner Suite** (SR RefMod Maker, SR Voice Studio, SR Showrunner, SR Redo)? Start with the **[Suite Guide](SUITE_GUIDE.md)**. This guide is written for the single workflow **MMH3 Showrunner V4.1**, but the board and its buttons are the same in **LC H3 Story (Suite)**. The one difference: the Suite has no project bar (name, 📂, 💾, 📦 Export / 📥 Import). The project is picked in **📁 Project**, saves by itself, and the folder is the archive.
+> 💡 **Using the Showrunner Suite** (SR RefMod Maker, SR Voice Studio, SR Showrunner, SR Redo)? Start with the **[Suite Guide](SUITE_GUIDE.md)**. The screenshots here are from the older one-workflow version. The board and its buttons are the same in **SR Showrunner**. The one difference: the Suite has no project bar (name, 📂, 💾, 📦 Export / 📥 Import). The project is picked in **📁 Project**, saves by itself, and the folder is the archive.
 
 This guide walks through the whole workflow, button by button. For how to *word* things (looks, outfits, actions, lines), see the [Prompting Guide](PROMPTING_GUIDE.md).
 
@@ -315,6 +315,7 @@ The first frame of each shot, built from your cards, so every shot starts with t
 - Press **Run**. **Make** renders every shot that isn't made yet, one after another, and joins the movie as it goes.
 - **Stop** ends it with nothing left in the queue. Run again and it picks up where it stopped.
 - **Changed a shot?** It turns ✏️ on the board. Run remakes only the changed shots.
+- **Removed or moved a shot?** Press **Run**. The movie is joined again and the made shots are kept. Only a keep rolling shot that now follows a different shot is made again.
 - **Changed the size?** Run remakes the shots made at the old size.
 - **Make's info** after every shot:
     - **face match**: 0.55 and up = same person, 0.40 to 0.55 = close, under 0.40 = someone else (remake it).

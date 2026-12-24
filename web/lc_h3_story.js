@@ -626,6 +626,7 @@ const refmodInfo = (node, file) => {
 };
 // "Characters/Parka Girl/x.safetensors" -> group "Characters ▸ Parka Girl"; a file at the top -> "models/refmods"
 const rmGroup = (file) => {
+  if (String(file || "").startsWith("LC_H3/_No project/")) return "No project";
   if (String(file || "").startsWith("LC_H3/")) return "In this project";
   const parts = String(file || "").split("/").slice(0, -1);
   return parts.length ? parts.join(" ▸ ") : "refmods";

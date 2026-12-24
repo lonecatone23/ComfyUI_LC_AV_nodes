@@ -925,13 +925,19 @@
         "tooltip": "Só cue sheet: segundos de imagem depois que a voz termina. Os shots nunca ficam abaixo de 3 s."
       },
       "level": {
-        "tooltip": "Leva toda fala ao mesmo volume (level_lufs), com um limitador de pico. Takes do H3 podem cair 5 a 6 dB de diferença."
+        "tooltip": "Define o volume de cada fala pelo tom: falas normais ficam iguais, sussurros mais baixos (whisper_db) e gritos mais altos (shout_db). Depois a cena vai para level_lufs, com limitador de pico. Desligado = volume original do H3."
       },
       "level_lufs": {
         "tooltip": "-16 para vídeo online. -23 para TV."
       },
       "room_fill": {
         "tooltip": "Preenche os vazios e pausas com room tone tirado dos takes, para o ambiente não cair em silêncio total entre as falas. Só a cena: os clipes ficam como estão."
+      },
+      "whisper_db": {
+        "tooltip": "Com level ligado: quanto uma fala sussurrada fica abaixo das normais. É sussurro quando o tom diz isso ([Name|a quiet whisper])."
+      },
+      "shout_db": {
+        "tooltip": "Com level ligado: quanto uma fala gritada fica acima das normais. É grito quando o tom diz shouting, yelling ou screaming."
       }
     },
     "outputs": {
@@ -1038,7 +1044,7 @@
     }
   },
   "LCVoiceClean": {
-    "description": "Redução de ruído, de-esser e gate suave para gravações de voz. Cada etapa tem a própria quantidade.",
+    "description": "Redução de ruído, de-esser, gate suave, remoção dos tons agudos do H3 e volume final para vozes. Cada etapa tem a própria quantidade.",
     "inputs": {
       "noise_reduction": {
         "tooltip": "Remove ruído constante (chiado, zumbido, ventilador, chuva). 0 = off, 0.5 = até -12 dB, 1 = até -25 dB. Alto demais soa aguado."
@@ -1051,6 +1057,12 @@
       },
       "gate_floor_db": {
         "tooltip": "Quanto o gate abaixa os intervalos. 0 = gate off. -30 mantém um som ambiente natural."
+      },
+      "h3_tones": {
+        "tooltip": "Remove os tons agudos e suaves que o MiniMax H3 deixa nas vozes (a cada 1000 Hz, de 4 a 15 kHz). A voz continua igual."
+      },
+      "loudness": {
+        "tooltip": "Volume final em LUFS, um único ajuste para o clipe todo, com picos limitados a -1 dB. -16 para vídeo e redes sociais, -14 para plataformas de música, -23 para broadcast. 0 = não mexe no volume."
       }
     }
   },

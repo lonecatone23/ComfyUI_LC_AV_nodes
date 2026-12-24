@@ -78,6 +78,17 @@ You never write a prompt by hand. The Story builds each shot's lines (open a sho
 - **Patterns name their colors:** "floral blouse in pale peach and green".
 - **Fabric helps:** knit, linen, silk, denim, leather, wool.
 
+### 🎴 Outfit RefMods: check the front
+- ✋ **Check the shoes at the gate.** In the front view the toes point at you. If you see heels, it's a second back view, whatever its name says.
+    - A shot gets the outfit's **front**, plus the **back** when the action shows it. With a bad front, H3 never sees the front of the clothes.
+- **What only the front has goes in Front Details:** a buckle, a zipper, buttons, a chest pocket. In the outfit description it shows up on the back too.
+- **What the back looks like goes in Back Details.** The outfit description goes to every angle, and "the back of the..." can turn the front view around.
+- **The closure matches in every angle:** a coat zipped in front and open from the side is two coats.
+
+### 🎴 Character RefMods: check the sides
+- **Two-tone hair swaps sides from behind.** Teal on the right of the front picture = teal on the left of the back picture. The same side in both means the back view is mirrored: run it again.
+- **The same plain white tank top in every angle.** A T-shirt in one and a tank top in the next is two outfits.
+
 ### How it plays
 - Everyone starts in their cast card's 👗 outfit.
 - To change: pick another on a shot with the **👗** dropdown, or name it in the action ("Nova comes back to the table in the red dress"). They stay in it from that shot on.
@@ -88,7 +99,7 @@ You never write a prompt by hand. The Story builds each shot's lines (open a sho
 
 ## 📍 Places
 
-- **description:** what is there, as things you could point at: "a small French cafe with a marble counter, big arched windows, bentwood chairs, warm lamps".
+- **description:** what is there, as things you could point at: "a small French cafe with a marble counter, big arched windows, warm lamps".
 - **sound:** sounds you can hear, nothing else: "rain on the glass, cups clinking, footsteps".
     - 🛑 Never write who speaks, "nobody speaks" or "people talking". Naming speech makes H3 speak: the same silent shot talked in French and English with it, and was silent without it.
 - **room picture:** **empty**. A person in the room picture shows up in the movie.
@@ -173,6 +184,27 @@ You never write a prompt by hand. The Story builds each shot's lines (open a sho
 - No "slightly open mouth" or "about to speak" wording.
 - Stop a shot before a person reaches someone they could greet: a walk-up to the counter invited speech.
 - Hear a language you didn't write? It's invented speech: look at the place's sound line first.
+
+---
+
+## 💬 Two people talking
+
+- **Keep both of them in the frame.** Use **over the shoulder** or **two-shot**, so it feels like one conversation.
+- Cutting between close-ups puts opposite sides of the room behind them. It can feel like two different rooms.
+    - 💡 Want the close-ups anyway? Press **🌐** on one of the shot cards and turn the view until the backgrounds match up.
+- **Seats go in the action:** "Nora sits in a brown leather armchair and smiles."
+    - The place description goes into every shot there. Chairs in it can put an empty one next to the person seen from behind.
+- **They swapped sides between shots?** Press **↻** on the shot that's wrong. Every other shot stays as it is.
+    - 💡 It may take a couple of tries.
+- **Using a 360?** Press **🌐** on each over the shoulder card and turn the view so it looks along the seats.
+
+---
+
+### Tips from BDZ's diner movie (thanks, BDZ 🙏)
+- **Lock it in the first sentence:** the camera, the clothes, the seat and where they look.
+- **One line and one or two gestures per shot.**
+- **Say who they look at:** "looking straight into Parka's eyes", in a shot with both of them in the frame.
+- **Over the shoulder: describe the person seen from behind.** Their outfit picture goes along by itself. Their hair (color and length) needs words.
 
 ---
 

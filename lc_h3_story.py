@@ -53,6 +53,8 @@ MOVES = {
     "handheld": "Handheld camera, slight natural movement.",
 }
 WHO = ["woman", "man", "girl", "boy", "person", "cat", "dog"]
+# "still" on a framed shot; left out when the action talks about the camera itself (BDZ 2026-12-22: it pushed in)
+HOLD = "The camera stays locked on a tripod in one fixed frame."
 # how tight each framing is: a keep-rolling shot pushes in or pulls back by this
 SCALE = {"wide shot": 0, "side view": 1, "two-shot": 1, "from behind": 1, "over the shoulder": 2, "medium shot": 2,
          "close-up": 3, "extreme close-up": 4, "custom": 1}
@@ -434,7 +436,7 @@ def _framing(shot: dict, names: list) -> tuple:
         "side view": f"a side view of {subj}",
         "two-shot": f"a two-shot of {subj}" + ("" if who == "everyone" else f" and {other}") + ", framed from the waist up",
         "medium shot": f"a medium shot of {subj}, framed from the waist up",
-        "close-up": f"a close-up of {subj}'s face and shoulders, the face in the middle of the frame",  # "from the chest up" framed her chest (Coffee Date)
+        "close-up": f"a close-up of {subj}'s head and shoulders, both shoulders in the frame and clear space above the head",  # "from the chest up" framed her chest (Coffee Date)
         "extreme close-up": f"an extreme close-up of {subj}'s face",
         "over the shoulder": f"an over-the-shoulder shot from behind {other}, looking at {subj}",
         "from behind": f"a shot from behind {subj}",
@@ -484,10 +486,12 @@ def _auto_beats(shot: dict, span: float, names: list) -> list:
         beats.append((round(t_line, 2), f"{speaker or 'Someone'} says{' in an off-screen voiceover' if vo else ''}: \"{line}\""))
     if after:
         t_after = (t_line + say_s + 0.3) if line else (beats[-1][0] + 0.8 if beats else 0.0)
-        beats.append((round(min(t_after, max(0.0, span - 0.4)), 2), _beat(after) + (" Nobody says anything more." if line else "")))
+        beats.append((round(min(t_after, max(0.0, span - 0.4)), 2), _beat(after)))
     elif line and t_line + say_s + 0.3 < span - 0.3:
         # time left after the line: H3 filled it by saying the line again (Coffee Date 2026-10-29, Nova)
-        beats.append((round(t_line + say_s + 0.3, 2), f"{'The voiceover ends' if vo else (speaker or 'They') + ' stops talking'}. Nobody says anything more; the moment holds in silence."))
+        # said as closed lips: H3 spoke "Nobody says anything more" out loud (BDZ 2026-12-22, 2 of 4 shots)
+        beats.append((round(t_line + say_s + 0.3, 2), "The voiceover ends and the moment holds in silence." if vo else
+                      f"{speaker + chr(39) + 's' if speaker else 'Their'} lips close and stay closed, and the moment holds in silence."))
     if not beats:
         beats.append((0.0, "The moment holds: small natural movement only."))
     return beats
@@ -577,17 +581,28 @@ _SIT_RE = re.compile(r"\b(sit|sits|sitting|sat|seated)\b", re.I)
 _UP_RE = re.compile(r"\b(stand|stands|standing|stood|gets? up|got up|walks?|walking|rises?|leaves?)\b", re.I)
 
 
-def _seated(shots: list, shot: dict, where: str, story: dict) -> bool:
+_SEAT_RE = re.compile(r"\b((?:in|on|at)\s+(?:a|an|the|her|his|their|its|one|this|that)\s+(?!(?:sound|sight|thought|news|mention|moment|end|same time)\b)[^.,;]*?)(?=\s+(?:and|while|as|with|who|then)\b|[.,;!?]|$)", re.I)
+
+
+def _seat(sent: str) -> str:
+    """'sit across from each other in a booth by the window' -> 'in a booth by the window'."""
+    m = _SIT_RE.search(sent)
+    m = _SEAT_RE.search(sent, m.end()) if m else None
+    return m.group(1).strip() if m else ""
+
+
+def _seated(shots: list, shot: dict, where: str, story: dict) -> str:
     """A close cut on one person who sits somewhere in this place's shots, and doesn't stand up in this one: a close-up
     gets no room picture, so without the word H3 stood her up (Coffee Date: Anika, take 5)."""
     who = shot.get("subject")
     if (shot.get("framing") or "wide shot") not in TIGHT or who not in _names(story):  # NOBODY is never a cast name
-        return False
+        return ""
     if _UP_RE.search(str(shot.get("action") or "")):
-        return False
+        return ""
     here = [s for s in shots if not str(s.get("where") or "").strip() or str(s.get("where")).strip() == where]
-    text = " ".join(str(s.get(k) or "") for s in here for k in ("action", "after"))
-    return any(re.search(rf"\b{re.escape(who)}\b", sent, re.I) and _SIT_RE.search(sent) for sent in re.split(r"(?<=[.!?])\s+", text))
+    # this shot's own seat first, then the other shots of the place
+    text = " ".join(str(s.get(k) or "") for s in [shot] + here for k in ("action", "after"))
+    return next((q for sent in re.split(r"(?<=[.!?])\s+", text) if re.search(rf"\b{re.escape(who)}\b", sent, re.I) for q in [_seat(sent)] if q), "")
 
 
 def _same_camera(prev: dict, shot: dict) -> bool:
@@ -614,10 +629,15 @@ def _shot_text(story: dict, shot: dict, place: dict | None, span: float, offset:
         nm = str(place.get("name") or "").strip()
         lines.append(f"Place: {_sentence(desc or nm)[:-1] if (desc or nm) else ''}".rstrip() + ".")
     cam, focus = _framing(frame_shot or shot, names)  # a part of a long shot keeps the whole shot's framing
+    behind = ""
     if cam and (frame_shot or shot).get("framing") == "over the shoulder":
-        cam += _behind_outfit(story, frame_shot or shot, names)
-    if cam and shot.get("_seated"):
-        cam += f", {focus} seated at the table"
+        behind = _behind_words(story, {**(frame_shot or shot), "_worn": shot.get("_worn"), "_seated": shot.get("_seated")}, names)
+        cam += behind
+    if cam and shot.get("_seated") and not behind:
+        cam += f", {focus} sitting {shot['_seated']}"
+    if cam and focus == "both of them" and (frame_shot or shot).get("framing") in ("side view", "two-shot") and not re.search(
+            r"\b(look\w*|gaz\w+|star(?:e|es|ing)|watch\w*|glanc\w+|eyes?|fac(?:e|es|ing)|turn\w*|camera)\b", str(shot.get("action") or ""), re.I):
+        cam += ", their eyes on each other"
     move = MOVES.get(shot.get("move") or "still", "").format(who=focus)
     # one camera move per shot: the card's own move wins; on still, a keep-rolling framing change is spelled out
     trans, tw = _transition(prev, frame_shot or shot, names) if prev else ("", "")
@@ -638,6 +658,8 @@ def _shot_text(story: dict, shot: dict, place: dict | None, span: float, offset:
         elif cam and place and place.get("close_view") and str(place.get("description") or "").strip():
             # a close view's background said in words too: H3 follows words over pictures
             cam += f", with {_one_clause(place['description'])} behind {focus}"
+        if cam and (shot.get("move") or "still") == "still" and not re.search(r"\bcamera\b", str(shot.get("action") or ""), re.I):
+            move = HOLD
         lines.append(("Camera: " + (cam[:1].upper() + cam[1:] + "." if cam else "") + (" " + move if move else "")).strip())
     typed = _typed_beats(str(shot.get("action") or ""))
     beats = typed or _auto_beats(shot, span, names)
@@ -953,22 +975,49 @@ def wardrobe(story: dict) -> dict:
     return out
 
 
-def _behind_outfit(story: dict, shot: dict, names: list) -> str:
-    """", Marco wearing a dark grey shirt ...": the person an over-the-shoulder shot shows from behind. Only the other
-    person's pictures go to H3 there, so without words Marco wore her parka (Parka night cafe v5)."""
+_HAIR_RE = re.compile(r"\b(hair(ed|cut)?|bob|ponytails?|pigtails?|braids?|braided|cornrows|dreadlocks|dreads|locs|curls|afro|bun|pixie( cut)?|"
+                      r"mohawk|mullet|buzz ?cut|crew ?cut|bald(ing)?|shaved head|blonde?|brunette|redhead|hijab|headscarf|turban)\b", re.I)
+
+
+def hair_of(look: str) -> str:
+    """The hair in a look, as it shows from behind: "short black bob", "bald head"; "" when it says nothing."""
+    hair = next((p.strip() for p in re.split(r"[,;.]", str(look or "")) if _HAIR_RE.search(p)), "")
+    hair = re.sub(r"^((with|and|has|an?|wearing|(her|his|their)) )+", "", hair, flags=re.I)
+    if re.search(r"\bbald(ing)?$", hair, re.I):
+        return hair + " head"
+    return hair + " hair" if re.search(r"\b(blonde?|brunette)$", hair, re.I) else hair
+
+
+def _behind_words(story: dict, shot: dict, names: list) -> str:
+    """". Marco has his back to the camera, his short dark hair and the back of his outfit toward us. Nova sits alone
+    across from Marco": the person an over-the-shoulder shot shows from behind, and where the other one is. Clothes with
+    no picture are said in words (without them Marco wore her parka: Parka night cafe v5); a picture says it better."""
     who = shot.get("subject") if shot.get("subject") in names else ""
     other = next((n for n in names if n != who), "")
     if not who or not other:
         return ""
+    card = next((c for c in story.get("cast", []) or [] if str(c.get("name") or "").strip() == other), {})
+    worn = (shot.get("_worn") or {}).get(other)
     notes = ""
-    for c in story.get("cast", []) or []:
-        if str(c.get("name") or "").strip() == other:
-            notes = str(c.get("outfit_notes") or "").strip()
-    if not notes:
-        notes = next((str(o.get("description") or o.get("name") or "").strip() for o in story.get("outfits", []) or []
-                      if isinstance(o, dict) and str(o.get("who") or "").strip() == other), "")
+    if not worn:
+        notes = str(card.get("outfit_notes") or "").strip() or next(
+            (str(o.get("description") or o.get("name") or "").strip() for o in story.get("outfits", []) or []
+             if isinstance(o, dict) and str(o.get("who") or "").strip() == other), "")
+    elif not (worn["picture"] or worn.get("rm")):
+        notes = worn.get("notes") or worn["label"]
     notes = frame_look(_one_clause(notes), True) if notes else ""
-    return f", {other} wearing {notes}" if notes else ""
+    hair = hair_of(card.get("look"))  # BDZ 2026-12-22: the hair length changed on the person seen from behind
+    sex = str(card.get("who") or "").strip().lower()
+    their = "her" if sex in ("woman", "girl", "lady") else "his" if sex in ("man", "boy", "guy") else "their"
+    text = (f". {other} has {their} back to the camera, " + (f"{their} {hair} and " if hair else "")
+            + f"the back of {their} outfit" + (f" ({notes})" if notes else "") + " toward us")
+    said = str(shot.get("action") or "")
+    if not any(re.search(rf"\b{re.escape(n)}\b", said, re.I) for n in names if n not in (who, other)):
+        # "on the far side of the table" only fits a table
+        mine = " ".join(x for x in re.split(r"(?<=[.!?])\s+", said) if re.search(rf"\b{re.escape(who)}\b", x, re.I)) or said
+        verb = "sits" if _SIT_RE.search(mine) or shot.get("_seated") else "stands" if re.search(r"\bst(and\w*|ood)\b", mine, re.I) else "is"
+        text += f". {who} {verb} alone across from {other}"
+    return text
 
 
 def _count_pictures(story: dict, plan: dict, previews: list) -> None:
@@ -1167,8 +1216,10 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
                 part_shot["action"] = " ".join(f"At {t:.2f} seconds, {b}" for t, b in beats_all)
             # only the first part of a keep-rolling shot moves the camera from the shot before
             prev = shots[i - 2] if roll and k == 0 else None
-            if not cont and _seated(shots, shot, where, story):
-                part_shot["_seated"] = True
+            seat = "" if cont else _seated(shots, shot, where, story)
+            if seat:
+                part_shot["_seated"] = seat
+            part_shot["_worn"] = dict(worn)
             text, tw = _shot_text(story, part_shot, place, span, ovl_s if cont else 0.0, names, shot, prev)
             sw += tw
             auto_text = text
@@ -1316,6 +1367,11 @@ def ref_items(story: dict) -> list:
                     items.append({"id": f"{c.get('id')}_rm{m['i']}", "kind": "audio", "refmod": ref, "role": "voice", "name": nm})
             if orm:
                 outfit_rm(orm, f"{c.get('id')}_dress", nm, outfit_name(c.get("outfit_notes")))
+            elif _pic_file(c.get("outfit_picture")) and all(m["angle"] in ("face", "headshot") or m["angle"].startswith("head_")
+                                                            for m in rm_members if m["kind"] == "image"):
+                # a RefMod of the head only shows no clothes: the card's outfit picture still goes along
+                items.append({"id": f"{c.get('id')}_dress", "kind": "image", "file": _pic_file(c.get("outfit_picture")), "role": "outfit",
+                              "name": nm, "note": outfit_name(c.get("outfit_notes")), "crop": (c.get("outfit_picture") or {}).get("crop")})
             v = _pic_file(c.get("voice"))
             if v:
                 items.append({"id": f"{c.get('id')}_voice", "kind": "audio", "file": v, "role": "voice", "name": nm,

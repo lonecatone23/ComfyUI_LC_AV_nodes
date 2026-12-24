@@ -112,21 +112,22 @@ The workflows are in the LC AV pack's `workflows/Showrunner Suite` folder.
 
 ### 👗 Outfit Mode
 
-- On = an outfit RefMod: the clothes alone on a clear mannequin, five angles, no face. Saved in **outfits**.
-- Describe the clothes in **Outfit Description 👗**, head to toe. Include the footwear: it's huge for full body outfits. Say what the back looks like.
+- On = an outfit RefMod: the clothes alone on a clear mannequin, **front** and **back**, no face. Saved in **outfits**.
+- Describe the clothes in **Outfit Description 👗**, head to toe. Include the footwear: it's huge for full body outfits.
+- **Front Details** and **Back Details:** what only that side has. A buckle or a zipper goes in the front, a print or a seam in the back.
 - Name the outfit simply ("red sundress") where you name the character, and use that name in your shots.
 - The face picture and the voice are skipped (keep a picture loaded anyway).
 - 💡 The cast card brings the body. The outfit RefMod brings the clothes.
 
 ### 🎨 Post Processing
 
-- Color match, sharpening and natural look for all five angles. What you see here is what goes into the RefMod.
+- Color match, sharpening and natural look for every angle. What you see here is what goes into the RefMod.
 - **Color Match:** matches the colors to your face picture. adain is the most common and stable.
 - **LC Natural Look 🍃:** takes the AI look out without making the picture dull. 0.3 to 0.6 for most renders. **skin** calms orange and plastic skin on top of that.
 
 ### 🔍 QC + Final Gate 🛑
 
-- The run stops at the **Final Gate** with all five angles and their scores, before anything is saved.
+- The run stops at the **Final Gate** with every angle and its scores, before anything is saved.
 - **Face** (LC Face Match 🪪): how close the face is to your picture.
     - 0.40 and up = ✅ the same person. Below 0.25 = ❌ a different person. In between = ⚠️ take a look.
     - Side and back views score low, and a full profile shows **⚠️ profile**. Look before you drop.
@@ -141,7 +142,7 @@ The workflows are in the LC AV pack's `workflows/Showrunner Suite` folder.
 
 - Saved in the project: `cast/<Name>` for a character, `outfits` for an outfit. Showrunner's cards list them under **In this project**.
 - **proof_sheet:** every kept angle full size on one captioned sheet, `<name>_proof.jpg`. 💡 The quickest way to see what a RefMod holds before you use it.
-- **names:** one per picture, in order. Dropped a picture at the gate? Take its name out too.
+- **names:** one per picture, in order. Drop a picture at the gate and its name goes with it.
 - **Use Audio File 🔊** on = the voice clip goes in as `<Audio 1>`. Outfits never carry a voice.
 - **short_edge:** leave around 1024. Each picture costs about 1280 tokens in H3.
 - Using it outside the suite: **LC H3 RefMod Loader** → **LC H3 RefMod Apply** on the positive, then name them in the prompt: `<Picture 1>` to `<Picture 5>`, "She speaks in the voice from <Audio 1>."
@@ -204,7 +205,7 @@ The workflows are in the LC AV pack's `workflows/Showrunner Suite` folder.
 - You write the movie on one node (who is in it, where it happens, every shot), give each person and place a picture, and press **Run**. It renders the shots one after another with MiniMax H3 and joins them into one movie with sound and dialogue.
 - **LC H3 Story (Suite)** is the board. The project comes from **📁 Project** above it, and every edit saves into the project folder by itself.
 - **Do the steps in order.** Every step uses what the step before it made. Skipping ahead is the fastest way to get strangers in random rooms.
-- 📘 Every button on the board, with screenshots: the [User Guide](USER_GUIDE.md). It's written for MMH3 Showrunner V4.1, but the board is the same. Only the project bar is gone: the project comes from **📁 Project**.
+- 📘 Every button on the board, with screenshots: the [User Guide](USER_GUIDE.md). The screenshots show an older version, but the board is the same. Only the project bar is gone: the project comes from **📁 Project**.
 - **Pictures and the movie are separate Runs.** **✨** on a picture slot makes that picture (Make stays off for it). **Run** makes the movie.
     - 💡 ✨ while the movie renders: the picture is queued after the shot rendering now, and the movie carries on after it.
 

@@ -110,3 +110,26 @@ def gain_to_lufs(x, sr, target, max_db=24.0):
     if not np.isfinite(cur):
         return 0.0
     return float(np.clip(target - cur, -max_db, max_db))
+
+
+def cut_h3_tones(x, sr):
+    """Takes out the soft steady tones H3's sound decoder leaves at every full 1000 Hz from 4 to 15 kHz (heard as a
+    faint high pitch fading out with the voice). Each cut is 44 Hz wide, so the voice itself stays."""
+    from scipy import signal
+
+    y = np.asarray(x, dtype=np.float64)
+    if y.shape[-1] < 64:
+        return np.asarray(x, dtype=np.float32)
+    for f in range(4000, 16000, 1000):
+        if f + 22 < sr * 0.49:
+            y = signal.sosfiltfilt(signal.butter(2, [f - 22, f + 22], "bandstop", fs=sr, output="sos"), y, axis=-1)
+    return y.astype(np.float32)
+
+
+def cut_lows(x, sr, hz=170.0):
+    """Low cut for whispered lines: a deep voice hums under its own whisper."""
+    from scipy import signal
+
+    if x.shape[-1] < 64:
+        return x
+    return signal.sosfiltfilt(signal.butter(4, hz, "high", fs=sr, output="sos"), np.asarray(x, dtype=np.float64), axis=-1).astype(np.float32)

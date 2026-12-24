@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.26 · **60 nodes**
+* **Version:** 0.7.27 · **65 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -179,7 +179,7 @@ What LC Save Audio made shows in the list too, marked `[output]`. So do the pack
 
 Make a voice, give it feelings, and have a cast read a script. Everything is built in: no other packs.
 
-Example workflow: `SR Voice Studio V1.0.2` (MiniMax H3), with a guided tour.
+Example workflow: `SR Voice Studio V1.1.1` (MiniMax H3), with a guided tour.
 
 ### 🛑🚫✋ Read first
 
@@ -216,7 +216,8 @@ ComfyUI/
 - A spoken scene from a script: one MiniMax H3 take per line in each speaker's saved voice (the cast from LC Load Voice), joined in order.
 - `[Name|tone] words`. The tone is how it sounds, not what they do: "a quick laugh, then bright and flirty on Me" beats "cheeky, wiping the bar".
 - **vision** (optional): an LC Vision model writes short tones out as delivery lines (**fix_tones**) and cleans the words up for speech (**fix_text**). Not wired, bypassed or muted: the script is used as written and both switches grey out.
-- **level** brings every line to the same loudness (H3 takes land 5 to 6 dB apart); **room_fill** fills the gaps with room tone from the takes.
+- **level** sets each line's volume from its tone: `[Name|a quiet whisper]` sits 8 dB under the normal lines, `[Name|shouting]` 7 dB over. **whisper_db** and **shout_db** change that. Off = H3's own volume.
+- **room_fill** fills the gaps with room tone from the takes.
 - **clips** gives every take on its own, **cues** the picture shot each line needs (JSON). Edit one line and only that line renders again.
 
 **LC Voice Changer 🔁 (BETA)**
@@ -227,6 +228,8 @@ ComfyUI/
 
 **LC Voice Clean 🧽**
 - Noise reduction, de-esser and gate.
+- **h3_tones** takes out the faint high pitch H3 leaves in its voices.
+- **loudness** sets the final volume and catches the peaks. -16 for video, -14 for music, 0 leaves it alone.
 
 ---
 
@@ -243,7 +246,7 @@ The MiniMax H3 voice nodes (**LC H3 Voice Design**, **LC H3 Dialogue**) replaced
 
 ## H3 Long Video 🎬
 
-Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the same card that makes 5 s clips. **LC H3 Story 🎬** holds the cast, places and shots. **LC H3 Make 🎥** renders them and joins the movie. Example workflow: `MMH3 Showrunner V4.1` (with a guided tour: **Vision Assistant** → **Tour**).
+Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the same card that makes 5 s clips. **LC H3 Story 🎬** holds the cast, places and shots. **LC H3 Make 🎥** renders them and joins the movie. Example workflow: `SR Showrunner V5.0.2` in `workflows/Showrunner Suite` (with a guided tour: **Vision Assistant** → **Tour**).
 
 🎬 **Showrunner Suite** (`workflows/Showrunner Suite`): four workflows on one project folder: **SR RefMod Maker** (the cast), **SR Voice Studio** (voices and scenes), **SR Showrunner** (the movie) and **SR Redo** (fixes). **[Suite Guide](docs/showrunner/SUITE_GUIDE.md)**: all four, step by step.
 
@@ -356,7 +359,7 @@ LC Showrunner Library/
 
 **LC H3 RefMod Maker (BETA) 🎴** + **LC H3 RefMod Loader (BETA) 🎴** + **LC H3 RefMod Apply (BETA) 🎴**
 - **Maker**: every picture in the batch becomes its own reference, plus an optional **voice** clip. Saves to `models/refmods/<name>`. **overwrite** (on) replaces a RefMod with the same name; off saves name_2, name_3 instead. **names** labels them in order (face, three_quarter, side, back, full_body).
-    - 💡 Example workflow: `Lonecat's Krea2 RefMod Maker V1.0` makes the 5 angles from one picture with Krea 2 Identity Edit, stops at the Final Gate, then saves the pictures and the RefMod.
+    - 💡 Example workflow: `Lonecat's Krea2 RefMod Maker` makes the 5 angles from one picture with Krea 2 Identity Edit, stops at the Final Gate, then saves the pictures and the RefMod.
 - A RefMod is an H3 reference saved as latents: pictures and voices encoded once, kept in `models/refmods`, added to any H3 conditioning in no time. Reads the bundles and single files made with **ComfyUI-MiniMaxH3Mod**.
 - ✋ **Works on FL2VA.** Wire Apply after **MiniMax H3 Image To Video**'s positive: the start frame sets the scene, the RefMod keeps the person.
     - 💡 Save the angles as **separate pictures** (face, three-quarter, side, back, full body) on a plain grey background. In my tests it raised the face match from 0.36 - 0.59 to 0.44 - 0.72, and on a turnaround (starts with her back to the camera) from under 0.10 to 0.24 - 0.73.
@@ -425,7 +428,7 @@ LC Showrunner Library/
 - LC H3 Clip Window is deprecated: the trim bar does its job. It's hidden from search, and old workflows that use it still run.
 
 **Lip sync 🎙**
-- Example workflow: `H3 Lip Sync Long Movie V1.0.1` (with a guided tour). Make the recording in `SR Voice Studio V1.0.2`: its saved scene carries each line's tone.
+- Example workflow: `H3 Lip Sync Long Movie V1.0.1` (with a guided tour). Make the recording in `SR Voice Studio V1.1.1`: its saved scene carries each line's tone.
 
 **LC H3 Line Cuts (BETA) 🎙**
 - One long recording (a monologue, an LC H3 Dialogue scene, a real voice) lip-synced over a chain of H3 clips: **LC H3 Audio Sync** on the first clip, **LC H3 Extend** on every clip after it.

@@ -1357,14 +1357,26 @@ def _shot_refs(refs: dict, shot: dict, style: str, genders: dict | None = None, 
         sub["pictures"] = [{**q, "n": k + 1} for k, q in enumerate(
             q for q in sub["pictures"]
             if not q.get("refmod") or q["role"] == "outfit" or close_angle(q["refmod"].get("angle", "")) or not (tight or q["name"] in dressed))]
-        # 👗 an outfit RefMod sends its front, and its back only when the action shows it
+        # 👗 an outfit RefMod sends its front, and its back only when the action shows it (on an over-the-shoulder shot the
+        # Camera line's "from behind" is about the other person)
         from .lc_h3_refmod import outfit_angles
+        seen = "\n".join(ln for ln in action.split("\n") if not ln.startswith("Camera:")) if _over_shoulder(action, genders) else action
         skip = set()
         for key in {(q["name"], q["id"]) for q in sub["pictures"] if q["role"] == "outfit" and q.get("refmod")}:
             at = [k for k, q in enumerate(sub["pictures"]) if q["role"] == "outfit" and q.get("refmod") and (q["name"], q["id"]) == key]
-            keep_at = outfit_angles([sub["pictures"][k]["refmod"].get("angle", "") for k in at], action)
+            keep_at = outfit_angles([sub["pictures"][k]["refmod"].get("angle", "") for k in at], seen)
             skip |= {k for j, k in enumerate(at) if j not in keep_at}
         sub["pictures"] = [{**q, "n": n + 1} for n, q in enumerate(q for k, q in enumerate(sub["pictures"]) if k not in skip)]
+    ots = _over_shoulder(action, genders)
+    if ots:
+        # the person seen from behind: the back of their outfit RefMod (its front when it has no back), or their outfit
+        # picture. Without it H3 made up the clothes (a red dress came out short-sleeved, 2026-12-23). Nothing else of them
+        have = {q["id"] for q in sub["pictures"]}
+        theirs = [q for q in pics if q["role"] == "outfit" and q["name"] == ots[0] and q["id"] not in have
+                  and ("outfits" not in shot or q["id"] in (shot.get("outfits") or []))]
+        angle = lambda q: (q.get("refmod") or {}).get("angle")  # noqa: E731
+        back = [q for q in theirs if angle(q) == "back"] or theirs[:1]
+        sub["pictures"] += [{**q, "n": len(sub["pictures"]) + k} for k, q in enumerate(back, 1)]
     # a recorded line is locked into the sound at its second, not sent as <Audio n> as well (H3 plays a fully_copy
     # reference from 0 s, so the line came out twice)
     from .lc_h3_refs import sentences as _ref_sentences
@@ -1450,6 +1462,44 @@ def _unsay_looks(style: str, story: str, cast: dict, tight: bool = False) -> str
     if not out:
         return rest
     return "; ".join(out) + sep + rest
+
+
+def _over_shoulder(action: str, names) -> tuple | None:
+    """(who is seen from behind, who the camera looks at) on LC H3 Story's over-the-shoulder shots, else None."""
+    alt = "|".join(re.escape(n) for n in sorted(names or [], key=len, reverse=True))
+    m = re.search(rf"^Camera:.*?over-the-shoulder shot from behind ({alt}), looking at ({alt})(?=[,.])", str(action or ""), re.M) if alt else None
+    return m.groups() if m and m.group(1) != m.group(2) else None
+
+
+def _over_shoulder_words(prompt: str, who: str, pics: list) -> str:
+    """The reference lines of an over-the-shoulder shot, the way that held (Diner and parking lot bench, 2026-12-23):
+    the person in front is "seen only from behind" and described by hair and clothes alone (with a face in the words H3
+    drew them twice), and an outfit is named by its picture, not by a garment name."""
+    from .lc_h3_story import _UNDRESS, hair_of
+
+    done = set()
+    for p in pics:
+        name, note = p.get("name"), str(p.get("note") or "")
+        if p.get("role") != "outfit" or not name or _UNDRESS.search(note):
+            continue
+        shown = f"the outfit shown in <Picture {p['n']}>"
+        how = "seen from the back" if name == who else "every garment, color and detail exactly as pictured"
+        prompt = re.sub(rf"(<Picture {p['n']}>: attribute_transfer - )[^\n]*? (?:is|are) worn by (<Subject \d+>)",
+                        lambda m: f"{m[1]}{shown} is worn by {m[2]}, {how}", prompt)
+        if name not in done:
+            done.add(name)
+            prompt = re.sub(rf"(\b{re.escape(name)}: [^;\n]*?\bwearing )[^;\n]*?(?=;|\.?(?:\n|$))", lambda m: m[1] + shown, prompt, count=1)
+    prompt = re.sub(rf"(<Subject \d+> is {re.escape(who)})(?=[.;])", r"\1, seen only from behind", prompt, count=1)
+
+    def from_behind(m):
+        look, wearing, clothes = m[2].partition(", wearing ")
+        kind, *rest = [x.strip() for x in look.split(",")]
+        rest = [x for x in [hair_of(", ".join(rest))] if x] + [x for x in rest if _UNDRESS.search(x)]
+        return m[1] + ", ".join([kind, *rest, "seen from behind"]) + wearing + clothes
+
+    prompt = re.sub(rf"(\b{re.escape(who)}: )(an? [^;\n]*?)(?=;|\.?(?:\n|$))", from_behind, prompt, count=1)
+    prompt = re.sub(r"(Only the face and hair come from [^.;\n]*); not the clothes or the background\.", r"\1", prompt)
+    return prompt.replace(" stay where they are. Only the background is used.", " stay where they are.")
 
 
 def _h3_sections_refs(style: str, action: str, pics: list, memory: str | None = None, people: int = 1, auds: list | None = None, story: str = "",
@@ -1832,6 +1882,9 @@ class LCH3Segment:
                 anchor = None
             elif af:
                 anchor = _anchor_of(folder, af, width, height)
+            elif not cont and _over_shoulder(shot.get("action", ""), _cast_names(plan)):
+                # H3 copied the earlier shot's camera with its layout, so the reverse angle never turned around (2026-12-23)
+                anchor = None
             else:
                 anchor = _scene_anchor(plan, folder, i, width, height, empty_first=not many or cont)
             if anchor:
@@ -1904,6 +1957,9 @@ class LCH3Segment:
                 prompt = _h3_sections_refs(style, action, shot_refs["pictures"], ref_kind if mem_clip is not None else None, cast,
                                            shot_refs.get("audios"), plan.get("story", ""), bool(shot.get("tight")),
                                            _on_screen(plan, i) if isinstance(newcomers, set) else None)
+                ots = _over_shoulder(shot["action"], _cast_names(plan))
+                if ots:
+                    prompt = _over_shoulder_words(prompt, ots[0], shot_refs["pictures"])
             else:
                 prompt = _h3_sections(style, action, ref_kind, cast, focus if cast > 1 else None)
             prompt = _line_edges(prompt, frame_count / FPS, plan, i)

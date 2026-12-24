@@ -1,13 +1,16 @@
 """
 LC Voice Clean
 --------------
-Three clean-up stages for voice recordings, each with its own amount (0 = off):
+Clean-up stages for voices, each with its own amount (0 = off):
+  h3_tones         takes out the soft high tones MiniMax H3 leaves in its voices.
   noise_reduction  spectral gating. The noise print comes from the quietest 10% of the clip, per frequency; a soft
                    mask, smoothed over time and frequency, turns down whatever is not louder than that print. The
                    smoothing keeps away the "musical noise" warble.
   deess            turns down the 5-10 kHz band in the moments it spikes above the rest of the voice (harsh S / SH).
   gate             turns the gaps between words down to gate_floor_db (never a hard cut), with a quick open and a
                    slower close so word tails are kept.
+  loudness         one volume change for the whole clip to a loudness target (LUFS), then a limiter catches the peaks
+                   over -1 dB. No compressor: loud and quiet words keep their distance.
 The info output says how many dB each stage took off.
 """
 
@@ -18,6 +21,7 @@ import math
 import numpy as np
 
 from .lc_av_media import audio_parts, make_audio
+from .lc_loudness import cut_h3_tones, gain_to_lufs, limit, lufs
 
 
 def _floor_db(x, sr):
@@ -131,15 +135,25 @@ class LCVoiceClean:
                                             "tooltip": "How far the gate turns gaps down. 0 = gate off. "
                                                        "-30 keeps a natural room tone."}),
             },
+            "optional": {
+                "h3_tones": ("BOOLEAN", {"default": True, "tooltip": "Takes out the soft high tones MiniMax H3 leaves in "
+                                         "its voices (every 1000 Hz from 4 to 15 kHz). The voice stays as it is."}),
+                "loudness": ("FLOAT", {"default": -16.0, "min": -36.0, "max": 0.0, "step": 0.5,
+                                       "tooltip": "Final volume in LUFS, one change for the whole clip, peaks caught at "
+                                                  "-1 dB. -16 for video and social posts, -14 for music platforms, -23 "
+                                                  "for broadcast. 0 = leave the volume alone."}),
+            },
         }
 
     RETURN_TYPES = ("AUDIO", "STRING")
     RETURN_NAMES = ("audio", "info")
     FUNCTION = "clean"
     CATEGORY = "LC AV/voice"
-    DESCRIPTION = "Noise reduction, de-esser and soft gate for voice recordings. Each stage has its own amount."
+    DESCRIPTION = ("Noise reduction, de-esser, soft gate, H3's high tones and the final volume for voices. Each stage has its own "
+                   "amount.")
 
-    def clean(self, audio, noise_reduction=0.5, deess=0.3, gate_threshold_db=-50.0, gate_floor_db=-30.0):
+    def clean(self, audio, noise_reduction=0.5, deess=0.3, gate_threshold_db=-50.0, gate_floor_db=-30.0,
+              h3_tones=True, loudness=-16.0):
         wave, sr = audio_parts(audio)
         if wave is None or sr <= 0 or wave.size == 0 or float(np.abs(wave).max()) < 1e-6:
             return (audio, "no sound")
@@ -147,6 +161,9 @@ class LCVoiceClean:
         nr = float(noise_reduction)
         de = float(deess)
         parts = []
+        if h3_tones:
+            x = cut_h3_tones(x, sr)
+            parts.append("H3 tones out")
         f0 = _floor_db(x, sr)
         if nr > 0 or de > 0:
             x, most, share = _spectral(x, sr, nr, de)
@@ -168,6 +185,10 @@ class LCVoiceClean:
         peak = float(np.abs(wave).max())
         if float(np.abs(x).max()) > peak:
             x = x * (peak / float(np.abs(x).max()))
+        if float(loudness) < 0:
+            before = lufs(x, sr)
+            x, lim = limit(x * np.float32(10 ** (gain_to_lufs(x, sr, float(loudness)) / 20)), sr, -1.0)
+            parts.append(f"volume {before:.1f} -> {lufs(x, sr):.1f} LUFS, peaks down up to {abs(lim):.1f} dB")
         return (make_audio(x, sr), " | ".join(parts))
 
 
