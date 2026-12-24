@@ -1867,6 +1867,12 @@
       },
       "fixed_seed": {
         "tooltip": "0 = uma seed aleatória nova para cada take e cada redo. Qualquer outro número: todo take usa ele, os redos também, para você mudar uma coisa e comparar. A seed de um take está no info do Make."
+      },
+      "background": {
+        "tooltip": "Toca o som de cada lugar (chuva, ondas, um cômodo) por baixo de todas as suas tomadas, incluindo as falas gravadas 🎙. O som vem das tomadas do lugar sem fala, então o lugar precisa de uma. Nenhuma tomada é refeita."
+      },
+      "background_volume": {
+        "tooltip": "Quanto o som de fundo fica abaixo das vozes, em dB. -30 = suave, mas presente; -27 = bem audível. Um número novo só junta o filme de novo."
       }
     },
     "outputs": {

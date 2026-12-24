@@ -186,6 +186,7 @@ Everything you write lives on one big node: **LC H3 Story**. It has five lists (
 ### Places: one card per location
 - **name**: "the cafe". Shots pick their place by this name.
 - **sound**: things you can hear: "rain on the glass, cups clinking". ✋ Never who speaks (no "nobody speaks"): naming speech makes H3 speak.
+    - 💡 Weather goes here. In the film's **look** it follows you into every shot, indoors too.
 - **description**: the room, the furniture, the light.
 - **room picture**: the place, **empty**. A person in it shows up in the movie.
 - **🌐 360** (recommended): one panorama of the whole room. The Story cuts each shot's view out of it by itself.
@@ -259,6 +260,18 @@ Top to bottom is the movie. One card per shot.
     - Need a new framing? Change the shot it rolls from, or make this one a cut. H3 can't carry on into a new framing: it cuts by itself to a room it invents.
     - 💡 To get closer without a cut, keep rolling with the move **slow push-in**.
 
+### 👂 Cut to the listener
+
+- Someone talks, the picture cuts to the person hearing it, and the voice never stops. It's how every movie shoots a conversation.
+- It's the 👂 menu next to a **recorded line** 🎙, when the speaker is on camera and there's someone else in the cast.
+    - **close-up**: the listener alone.
+    - **over the shoulder**: the listener, past the speaker's shoulder.
+- Their shot lands right after the speaker's. The line, the place and the length come from that shot, so there's nothing to type twice.
+- **cut at**: seconds into the line. Empty is auto, a little before the middle. A new number only joins the movie again.
+- **left / right** (over the shoulder): which side the speaker is on. If their shot is already made, the Story reads it from there. Check it, or two people trade chairs at the cut.
+- The two cards move and delete together.
+- 💡 Clothes with no outfit picture from behind can change over the shoulder (our tank top came back as a jacket). Use the close-up when that happens.
+
 ### Long stories: minimize shots
 
 ![Minimized shots](images/27_minimized.jpg)
@@ -321,6 +334,13 @@ The first frame of each shot, built from your cards, so every shot starts with t
     - **face match**: 0.55 and up = same person, 0.40 to 0.55 = close, under 0.40 = someone else (remake it).
     - **join**: how smooth each keep-rolling join is.
 - ⚠️ Keep Make on. Don't bypass it.
+
+### 🌧️ Background: one sound per place
+- While a recorded line 🎙 plays there's only the voice, so the rain drops out and jumps back in after it. **background** on **Make** runs each place's own sound under all of its shots.
+- ✋ The sound comes from the place's shots **without** a line. Give every place at least one, or it's left alone and **info** says so.
+    - Places with the same **sound** line share it.
+- **background_volume**: -30 dB is soft but there, -27 is clearly heard.
+- No shot is made again. Turn it on, off or up on a finished movie and it only joins again.
 
 ---
 
@@ -434,6 +454,7 @@ Play a shot (▶) and pause on a frame. Two buttons at the top:
 
 **Sound and lines**
 - **Speech in a silent shot:** speech words in the place's sound line. Sounds only.
+- **The rain stops when someone talks:** turn on **background** on Make (section 10).
 - **The line is said twice:** spare time after it. Add an **after** beat.
 - **Mouth doesn't move:** drinking or eating during the line. Put the sip in **after**.
 - **The wrong person talks:** check the speaker. Don't reorder the cast after shots are made.

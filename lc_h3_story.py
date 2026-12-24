@@ -366,6 +366,78 @@ def inherit_rolls(story: dict) -> dict:
     return {**story, "shots": out}
 
 
+def inherit_listens(story: dict, max_s: float = 20.0) -> dict:
+    """👂 A listener's card follows its speaker's shot: the same recorded line at the same second (heard, not said by
+    them), the same place and length, so the movie can cut to them in the middle of the line. shot["listen"] = {"of":
+    the speaker's shot id, "cut": seconds into the line ("" = auto), "side": where the speaker sits in the picture}.
+    A card that lost its speaker's shot keeps "_listen_lost" for the warning."""
+    out, names = [], _names(story)
+    shots = [dict(s) if isinstance(s, dict) else s for s in story.get("shots") or []]
+    for k, s in enumerate(shots):
+        li = s.get("listen") if isinstance(s, dict) else None
+        if not isinstance(li, dict):
+            if isinstance(s, dict) and k and s.get("join") == "roll" and isinstance(out[k - 1], dict) and out[k - 1].get("_listen"):
+                s = {**s, "join": "cut", "_roll_after_listen": True}  # the listener's shot is trimmed in the join
+            out.append(s)
+            continue
+        up = shots[k - 1] if k and isinstance(shots[k - 1], dict) else {}
+        who, vo = _who_says(up.get("speaker"))
+        if up.get("id") != li.get("of") or isinstance(up.get("listen"), dict) or not _rec(up) or not _clean_line(up.get("line")) or vo \
+                or who not in names or s.get("subject") not in names or s.get("subject") == who:
+            out.append({**s, "_listen_lost": True})
+            continue
+        sec = _say_seconds(up, _clean_line(up.get("line")))
+        try:
+            cut = float(li.get("cut"))
+        except (TypeError, ValueError):
+            cut = 0.4 * sec
+        edge = min(1.0, sec / 2)  # under a second on either side reads as a glitch
+        out.append({**s, "join": "cut", "where": "", "speaker": who + VO, "line": up.get("line"), "line_audio": up.get("line_audio"),
+                    "seconds": f"{_shot_seconds(up, max_s)[0]:g}", "_listen": {"cut": round(min(max(cut, edge), sec - edge), 2), "who": who},
+                    "sides": {who: li["side"], s["subject"]: "left" if li["side"] == "right" else "right"} if li.get("side") in ("left", "right") else {}})
+    return {**story, "shots": out}
+
+
+def speaker_side(project: str, shot_id: str) -> str:
+    """"left" or "right": where the person who talks is in the speaker's finished shot, or "" (not made, or nobody to tell
+    apart). With two faces the talking one is whose mouth moves most."""
+    import numpy as np
+
+    from . import lc_h3_segment as seg
+
+    folder = seg.project_dir(project)
+    try:
+        with open(os.path.join(folder, "plan.json"), encoding="utf-8") as f:
+            shots = json.load(f).get("shots") or []
+    except (OSError, ValueError):
+        return ""
+    k = next((int(s["index"]) for s in shots if s.get("shot_id") == shot_id), 0)
+    if not k or not seg._is_done(folder, k):
+        return ""
+    meta = _take_meta(folder, k)
+    if meta.get("shot_id") != shot_id:
+        return ""
+    fr = (seg._read_mp4_frames(seg._seg_path(folder, k, ".mp4"), meta["width"], meta["height"]) * 255).round().byte().numpy()
+    w, seen, was = fr.shape[2], {"left": [], "right": []}, {}
+    for j in range(len(fr) // 5, len(fr) * 4 // 5, 3):
+        for x0, y0, x1, y1 in seg._any_faces(fr[j]):
+            side = "left" if (x0 + x1) / 2 < w / 2 else "right"
+            a, b, c, d = [int(max(0, v)) for v in (y0 + 0.62 * (y1 - y0), y1, x0 + 0.2 * (x1 - x0), x1 - 0.2 * (x1 - x0))]
+            mouth = fr[j, a:b, c:d].astype(np.float32).mean(-1)
+            if mouth.size < 40:
+                continue
+            m = mouth[np.linspace(0, mouth.shape[0] - 1, 12).astype(int)][:, np.linspace(0, mouth.shape[1] - 1, 16).astype(int)]
+            seen[side].append(float(np.abs(m - was[side]).mean()) if side in was else 0.0)
+            was[side] = m
+    left, right = seen["left"], seen["right"]
+    if len(left) < 4 and len(right) < 4:
+        return ""
+    if len(left) < 4 or len(right) < 4:
+        return "right" if len(right) > len(left) else "left"
+    a, b = float(np.median(left[1:])), float(np.median(right[1:]))
+    return "" if max(a, b) < 1.25 * min(a, b) else "left" if a > b else "right"
+
+
 def shot_loras(shot: dict) -> list:
     """The shot's own LoRAs ([{lora, strength}]), on top of the base LoRAs the pipe's model already has. Only for that
     shot: the next cut starts from the base model again. Any LoRA (style, motion, character, adult)."""
@@ -412,6 +484,17 @@ def _view_name(place: dict, shot: dict) -> str:
 
 
 # ------------------------------------------------------------------ one shot -> its text
+def _across(shot: dict, names: list, who: str) -> str:
+    """The other person of a two-shot or an over-the-shoulder shot: who speaks to them, else who the shot names, else the
+    next cast card. The next card alone put Parka's back in a shot of Nova talking to Daniel (2026-12-24, 2 of 2)."""
+    speaker = _who_says(shot.get("speaker"))[0]
+    if speaker in names and speaker != who:
+        return speaker
+    said = " ".join(str(shot.get(k) or "") for k in ("action", "after", "line"))
+    rest = [n for n in names if n != who]
+    return next((n for n in rest if re.search(rf"\b{re.escape(n)}\b", said, re.I)), rest[0] if rest else "")
+
+
 def _framing(shot: dict, names: list) -> tuple:
     """(camera words, who the shot is on): 'a close-up of Nova's face and shoulders, ...'."""
     kind = shot.get("framing") or "wide shot"
@@ -430,7 +513,7 @@ def _framing(shot: dict, names: list) -> tuple:
         subj, focus = group, group
     else:
         subj, focus = who, who
-    other = next((n for n in names if n != who), "the other person")
+    other = _across(shot, names, who) or "the other person"
     words = {
         "wide shot": f"a wide shot of {subj}",
         "side view": f"a side view of {subj}",
@@ -993,7 +1076,7 @@ def _behind_words(story: dict, shot: dict, names: list) -> str:
     across from Marco": the person an over-the-shoulder shot shows from behind, and where the other one is. Clothes with
     no picture are said in words (without them Marco wore her parka: Parka night cafe v5); a picture says it better."""
     who = shot.get("subject") if shot.get("subject") in names else ""
-    other = next((n for n in names if n != who), "")
+    other = _across(shot, names, who)
     if not who or not other:
         return ""
     card = next((c for c in story.get("cast", []) or [] if str(c.get("name") or "").strip() == other), {})
@@ -1011,6 +1094,9 @@ def _behind_words(story: dict, shot: dict, names: list) -> str:
     their = "her" if sex in ("woman", "girl", "lady") else "his" if sex in ("man", "boy", "guy") else "their"
     text = (f". {other} has {their} back to the camera, " + (f"{their} {hair} and " if hair else "")
             + f"the back of {their} outfit" + (f" ({notes})" if notes else "") + " toward us")
+    sides = shot.get("sides") if isinstance(shot.get("sides"), dict) else {}  # {"Daniel": "right", "Nova": "left"}
+    if sides.get(other) and sides.get(who):
+        text += f", on the {sides[other]} side of the frame, and {who} is on the {sides[who]} side"
     said = str(shot.get("action") or "")
     if not any(re.search(rf"\b{re.escape(n)}\b", said, re.I) for n in names if n not in (who, other)):
         # "on the far side of the table" only fits a table
@@ -1054,6 +1140,7 @@ def _count_pictures(story: dict, plan: dict, previews: list) -> None:
 
 def build_plan(story: dict, max_s: float = 20.0) -> tuple:
     """story -> (plan for LC H3 Segment, per-shot preview list, warnings)."""
+    story = inherit_listens(story, max(5.0, float(max_s)))  # 👂 before the rolls: a roll after a listener is a cut
     story = inherit_rolls(story)  # a keep-rolling card takes the framing and place of the cut before it
     story = {**story, "shots": [_one_person(s, _names(story)) if isinstance(s, dict) else s for s in story.get("shots") or []]}
     story = _with_auto_views(story)
@@ -1177,6 +1264,14 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
                 worn[nm] = o
         empty = shot.get("subject") == NOBODY
         shot_style = style_for(worn, (shot.get("framing") or "wide shot") in TIGHT, empty)
+        if shot.get("_listen") and shot.get("framing") != "over the shoulder":
+            # described, the speaker's face showed up at the edge of the listener's close-up (4 of 4, gone 4 of 4 without)
+            shot_style = "; ".join(b for b in shot_style.split("; ") if not b.startswith(shot["_listen"]["who"] + ": "))
+        if shot.get("_listen_lost"):
+            sw.append("🛑 👂 This listener's shot has to come right after a shot with a recorded line 🎙 that someone else says on camera. "
+                      "Move it back, or remove it.")
+        if shot.get("_roll_after_listen"):
+            sw.append("⚠️ A shot can't keep rolling out of a 👂 listener's shot: it is made as a cut.")
         line = _clean_line(shot.get("line"))
         if empty:
             if line and not _who_says(shot.get("speaker"))[1]:
@@ -1290,13 +1385,21 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
                               "The clothes can carry over. Pin a start frame, or give this scene its own place card.")
             if k == len(parts) - 1 and _pic_file(shot.get("end")):  # the shot lands on its end frame (storyboard)
                 seg["end_frame"] = _pic_file(shot.get("end"))
-            if k == 0 and not cont:
+            if k == 0 and not cont and not shot.get("_listen"):  # adding a 👂 listener never changes a later shot
                 first_seg.setdefault(setup, seg["index"])
-            seen[seg["index"]] = now
+            if not shot.get("_listen"):
+                seen[seg["index"]] = now
             plan_shots.append(seg)
             segs.append({"index": seg["index"], "mode": seg["mode"], "seconds": round(frames / FPS, 2), "text": text,
                          "edited": bool(edited), "auto": auto_text if edited else ""})
-        previews.append({"shot": i, "seconds": sec, "segments": segs, "warnings": list(dict.fromkeys(sw))})
+        if shot.get("_listen"):  # the join cuts to this shot in the middle of the line (not in the sig: a new second only joins again)
+            before = [p for p in plan_shots if p["shot"] == i - 1]
+            if len(before) == 1 and len(segs) == 1:
+                plan_shots[-1]["listen"] = {"cut": shot["_listen"]["cut"]}
+            else:
+                sw.append("🛑 👂 The line's shot is made in parts, so the movie can't cut to the listener: make both shots shorter.")
+        previews.append({"shot": i, "seconds": sec, "segments": segs, "warnings": list(dict.fromkeys(sw)),
+                         **({"listen": shot["_listen"]} if shot.get("_listen") else {})})
         warnings += [f"Shot {i}: {w}" for w in dict.fromkeys(sw)]
     plan = {"version": 1, "source": "story", "project": str(story.get("project") or "untitled").strip() or "untitled",
             "story": cast_story, "style": style, "fps": FPS, "segment_s": round(snap_frames(DEFAULT_SECONDS) / FPS, 3),
@@ -1393,7 +1496,9 @@ def ref_items(story: dict) -> list:
             items.append({"id": f"{c.get('id')}_voice", "kind": "audio", "file": v, "role": "voice", "name": nm,
                           "trim": (c.get("voice") or {}).get("trim")})
     names_now = _names(story)
-    for sh in story.get("shots", []):
+    for sh in inherit_listens(story)["shots"]:  # a 👂 listener hears the line of the shot before
+        if not isinstance(sh, dict):
+            continue
         f = _pic_file(_rec(sh))
         line = _clean_line(sh.get("line"))
         who = _who_says(sh.get("speaker"))[0] or (names_now[0] if len(names_now) == 1 else "")
@@ -2139,6 +2244,16 @@ try:
             return web.json_response(board(now["project"], now))
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
+
+    @PromptServer.instance.routes.get("/lc_h3/story/speaker_side")
+    async def _speaker_side_route(request):
+        import asyncio
+
+        try:
+            side = await asyncio.get_running_loop().run_in_executor(None, speaker_side, request.query.get("project", ""), request.query.get("shot", ""))
+            return web.json_response({"side": side})
+        except Exception as exc:
+            return web.json_response({"side": "", "error": str(exc)})
 
     @PromptServer.instance.routes.post("/lc_h3/story/lock")
     async def _lock_route(request):

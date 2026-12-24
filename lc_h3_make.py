@@ -16,6 +16,7 @@ import random
 import comfy.samplers
 from comfy_execution.graph import ExecutionBlocker
 
+from . import lc_h3_background as _background
 from .lc_h3_refs import REFS_TYPE
 from .lc_h3_segment import (PLAN_TYPE, LCH3Segment, LCH3SegmentSave, _is_done, _locked, _warn_ui, left_out_words, note_first_size,
                             project_dir)
@@ -109,6 +110,11 @@ class LCH3Make:
                 "fixed_seed": ("INT", {"default": 0, "min": 0, "max": MAX_SEED,
                                        "tooltip": "0 = a new random seed for every shot and every redo. Any other number: every shot uses "
                                                   "it, redos too, so you can change one thing and compare. A take's seed is in Make's info."}),
+                "background": ("BOOLEAN", {"default": False, "tooltip": "Runs each place's own sound (rain, waves, a room) under all of its shots, recorded lines 🎙 included. "
+                                           "The sound comes from the place's shots without a line, so a place needs one. No shot is made again."}),
+                "background_volume": ("FLOAT", {"default": _background.VOLUME_DB, "min": -50.0, "max": -10.0, "step": 1.0,
+                                                "tooltip": "How far the background sits under the voices, in dB. -30 = soft but there, "
+                                                           "-27 = clearly heard. A new number only joins the movie again."}),
             },
             "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
@@ -129,7 +135,7 @@ class LCH3Make:
 
     def make_shot(self, plan, pipe, make, index, crf, refs=None, redo_after="this + the CONTINUE ones after it", refs_on="cuts only",
                   hold_scene=True, memory="clip", memory_gap=5.0, color_match=0.5, carry_on_line=True,
-                  prompt_format="sections (H3 trained)", fixed_seed=0, prompt=None, extra_pnginfo=None):
+                  prompt_format="sections (H3 trained)", fixed_seed=0, background=False, background_volume=_background.VOLUME_DB, prompt=None, extra_pnginfo=None):
         p = pipe if isinstance(pipe, dict) else {}
         need = {"fl2va_model": "the H3 model", "fl2va_clip": "the H3 text encoder", "video_vae": "the video VAE", "audio_vae": "the audio VAE"}
         missing = [v for k, v in need.items() if p.get(k) is None]
@@ -150,6 +156,7 @@ class LCH3Make:
         more = []
         # the size this Run makes at, written before anything is checked: shots made at another size count as changed
         note_first_size(project_dir(plan.get("project", "")), width, height)
+        _background.set_for(project_dir(plan.get("project", "")), background, background_volume)
         if make == "all remaining":
             folder = project_dir(plan.get("project", ""))
             shots = plan.get("shots") or []
@@ -163,10 +170,10 @@ class LCH3Make:
                            "on the Story turns ✏️) and Run to make it again, or ↻ a tile.")
                     from . import lc_h3_takes as takes
 
-                    if not takes.movie_is_current(folder, disk):  # shots moved or removed
+                    if not takes.movie_is_current(folder, disk):  # shots moved or removed, or another background
                         try:
                             takes.join_movie(folder, crf, extra_pnginfo)
-                            msg += "\n🎬 The movie was joined again: the order or the shots had changed."
+                            msg += "\n🎬 The movie was joined again: the order, the shots or the background sound had changed."
                         except (ValueError, OSError) as exc:
                             msg += f"\n⚠️ {exc}"
                     print(f"[LC H3] Make: {msg}")
@@ -191,7 +198,7 @@ class LCH3Make:
                 if not takes.movie_is_current(folder, disk):
                     try:
                         movie = takes.join_movie(folder, crf, extra_pnginfo)
-                        msg = "🎬 The movie was joined again: the order or the shots had changed."
+                        msg = "🎬 The movie was joined again: the order, the shots or the background sound had changed."
                     except (ValueError, OSError) as exc:
                         movie, msg = "", f"⚠️ {exc}"
                     print(f"[LC H3] Make: {msg}")

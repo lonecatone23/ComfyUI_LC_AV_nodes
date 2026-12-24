@@ -42,6 +42,7 @@ from comfy_extras.nodes_audio import vae_decode_audio
 from comfy_extras.nodes_minimax_h3 import _empty_av_latent, _encode_ref_audio, _resize
 
 from .lc_av_media import audio_parts
+from . import lc_h3_background as _background
 from . import lc_h3_seam_audio as _seam_audio
 from . import lc_h3_takes as _takes
 from .lc_h3_refs import REFS_TYPE, frame_look, strip_clothes, subset as _refs_subset
@@ -1040,8 +1041,9 @@ def _vo_words(text: str) -> str:
     return _VO_TYPED.sub(lambda m: (" " if m.group(0)[:1].isspace() else "") + VO_SAYS, text) if H3_OFFICIAL else text
 
 
-def _vo_closed(body: str) -> str:
-    """After every voiceover line the guide states that the person's lips stay closed."""
+def _vo_closed(body: str, style: str = "") -> str:
+    """After every voiceover line the guide states that the person's lips stay closed. A speaker the cast line leaves out
+    (a 👂 listener's close-up) is not in the picture: naming their lips drew their face in."""
     if not H3_OFFICIAL:
         return body
 
@@ -1049,6 +1051,8 @@ def _vo_closed(body: str) -> str:
         if re.match(r"\s*,?\s*while\b[^.]{0,40}\blips\b", body[m.end():m.end() + 80]):
             return m.group(0)
         who = m.group("who")
+        if who and who not in _NOT_NAMES and re.search(r"(?:^|; )[^:;\n]+: an? ", style) and not re.search(rf"\b{re.escape(who)}: an? ", style):
+            return m.group(0)
         lips = f"{who}'s lips" if who and who not in _NOT_NAMES else "their lips"
         return m.group(0) + f" while {lips} remain completely closed."
     return _VO_LINE.sub(fix, body)
@@ -1121,7 +1125,7 @@ def _h3_sections(style: str, action: str, ref: str | None, people: int = 1, focu
             sound = line.split(":", 1)[1].strip()
         else:
             keep.append(line)
-    body = _vo_closed(_dialogue(_vo_words("\n".join(keep).strip()), style))
+    body = _vo_closed(_dialogue(_vo_words("\n".join(keep).strip()), style), style)
     sound = re.sub(r"\s*No music\.?", "", sound).strip()  # the music section says it
     desc = (style + NL + NL + body).strip()
     tail = NL + NL + "overall_soundscape: " + (sound or "quiet natural ambience.") + NL + NL + "non_diegetic_music: " + _music_none()
@@ -1513,7 +1517,7 @@ def _h3_sections_refs(style: str, action: str, pics: list, memory: str | None = 
             sound = line.split(":", 1)[1].strip()
         else:
             keep.append(line)
-    body = _vo_closed(_dialogue(_vo_words("\n".join(keep).strip()), style))
+    body = _vo_closed(_dialogue(_vo_words("\n".join(keep).strip()), style), style)
     sound = re.sub(r"\s*No music\.?", "", sound).strip()
     desc = (style + NL + NL + body).strip()
     tail = NL + NL + "overall_soundscape: " + (sound or "quiet natural ambience.") + NL + NL + "non_diegetic_music: " + _music_none()
@@ -2024,12 +2028,13 @@ class LCH3Segment:
                 continue
             a_lat, a_t = _encode_ref_audio(audio_vae, a["audio"])
             refs_out.append({"kind": "audio", "ref_audio_t": a_t, "audio_latent": a_lat, "lc_time_gap": memory_gap * TIME_PER_SECOND})
-        locked = []
+        locked, line_spans = [], []
         line_notes, cut_lines = [], []
         for a in lock_lines:  # a recorded line the shot says: lock it in at its second
             at = _line_time(action, a.get("text", ""))
             latent = _lock_line(latent, audio_vae, a["audio"], at)
             locked.append(f"{a['name']} at {at:g} s")
+            line_spans.append([round(at, 3), round(at + a["audio"]["waveform"].shape[-1] / float(a["audio"]["sample_rate"]), 3)])
             over = at + a["audio"]["waveform"].shape[-1] / float(a["audio"]["sample_rate"]) - frame_count / FPS
             if over > 0.1:
                 line_notes.append(f"{a['name']}'s recorded line runs {over:.1f} s past the end of this shot and is cut: give the shot more seconds")
@@ -2128,7 +2133,7 @@ class LCH3Segment:
                    "overlap_frames": ovl_frames, "memory": "clip" if mem_clip is not None else (mem is not None), "reanchor": reanchor, "scene_start": _scene_start(plan, i, folder), "lead_frames": 0, "redo_after": redo_after.startswith("this +") and not repair, "pinned_end": bool(repair),
                    "refs": [f"<Picture {p['n']}> {p['role']} {p['name']}".strip() for p in (shot_refs or {}).get("pictures", [])]
                            + [f"<Audio {x['n']}> {x['role']} {x['name']}".strip() for x in (shot_refs or {}).get("audios", [])],
-                   "locked_lines": locked, "layout_from": layout_from,
+                   "locked_lines": locked, "line_spans": line_spans, "layout_from": layout_from,
                    "action": shot.get("action", ""), "start_frame": shot.get("start_frame") or None,  # the Story board's "changed since made"
                    "from_tail_mtime": os.path.getmtime(_seg_path(folder, i - 1, "_tail.mp4")) if cont else None,
                    # what it belongs to and what it was made from, by name: dates and places change
@@ -2625,6 +2630,27 @@ class LCH3SegmentSave:
         return {"ui": {"text": [text]}, "result": (audio, text, video)}
 
 
+def _listen_cuts(folder: str, plan: dict, segs: list) -> dict:
+    """{segment: (frame the speaker's shot stops at, frame the listener's shot starts at)}: both takes say the same recorded
+    line, each at its own second, so the same moment of the line is on both sides of the cut."""
+    out = {}
+    shots = plan.get("shots") or []
+    for a, b in zip(segs, segs[1:]):
+        i = b["index"]
+        li = shots[i - 1].get("listen") if i <= len(shots) else None
+        if not li or b["mode"] == "CONTINUE":
+            continue
+        ta, tb = _background.line_spans(folder, a), _background.line_spans(folder, b)
+        if not ta or not tb:
+            print(f"[LC H3] Segment {i}: no recorded line in both takes, so the movie doesn't cut to the listener. Make both again.")
+            continue
+        fa, fb = int(round((ta[0][0] + li["cut"]) * FPS)), int(round((tb[0][0] + li["cut"]) * FPS))
+        na, nb = int(a.get("decoded_frames") or a["frames"]), int(b.get("decoded_frames") or b["frames"])
+        if int(a.get("overlap_frames", 0)) * (a["mode"] == "CONTINUE") + 6 < fa < na - 6 and 0 < fb < nb - 6:
+            out[i] = (fa, fb)
+    return out
+
+
 def _read_audio(path: str, sr: int = 48000) -> np.ndarray:
     """mp4 audio -> float32 [2, T] at sr (zeros if the file has no audio)."""
     cmd = [_ffmpeg_bin(), "-v", "error", "-i", path, "-vn", "-f", "f32le", "-ac", "2", "-ar", str(sr), "-"]
@@ -2717,16 +2743,30 @@ class LCH3Assemble:
 
         try:
             sound_ovl, full_audio = {}, None  # audio seam check: the CONTINUE blend's overlap score, the joined sound
+            background = _background.Mixer(folder, segs, sr)  # the place's own sound under its shots (off by default)
             held_v, held_a, held_pre = None, None, 0  # the previous segment's last frames / audio, held back for blending
+            listens = _listen_cuts(folder, plan, segs)  # {the listener's segment: (last frame of the speaker, first of the listener)}
+            play_on = None
             for k, seg in enumerate(segs):
                 comfy.model_management.throw_exception_if_processing_interrupted()
                 i = seg["index"]
                 full = _seg_path(folder, i, "_up.mp4" if up else ".mp4")
                 frames = (_read_mp4_frames(full, w, h) * 255.0).round().to(torch.uint8).numpy()
-                aud = _read_audio(full, sr)
+                aud = background.clean(i, _read_audio(full, sr))
                 nxt = segs[k + 1] if k + 1 < len(segs) else None
                 n, ovl = len(frames), int(seg.get("overlap_frames", 0))
-                if seg["mode"] == "CONTINUE" and k > 0:
+                if i in listens:
+                    # 👂 the picture cuts to the listener in the middle of the line, the speaker's sound plays on
+                    start = listens[i][1]
+                    n = min(n, start + int(round(play_on.shape[1] / spf)))
+                    joins.append((i, "CUT", state["written"]))
+                    whole = play_on
+                    play_on = np.zeros((2, int(round(n * spf))), np.float32)  # this shot's frame clock
+                    a0 = int(round(start * spf))
+                    piece = whole[:, :play_on.shape[1] - a0]
+                    play_on[:, a0:a0 + piece.shape[1]] = piece
+                    aud = fade(play_on, int(sr * 0.2), True) if whole.shape[1] > piece.shape[1] + spf else play_on
+                elif seg["mode"] == "CONTINUE" and k > 0:
                     # the old ending and the remade start show the same moments: crossfade them, then go on with new frames
                     nb = len(held_v) - held_pre if held_v is not None else 0
                     if nb:
@@ -2769,6 +2809,9 @@ class LCH3Assemble:
                 # hold back this segment's last frames when the next segment will blend into them
                 keep = min(blend_frames, int(nxt.get("overlap_frames", 0))) if nxt is not None and nxt["mode"] == "CONTINUE" else 0
                 body_end = n - keep
+                if nxt is not None and nxt["index"] in listens:
+                    body_end = listens[nxt["index"]][0]
+                    play_on = aud[:, int(round(body_end * spf)):int(round(n * spf))]
                 # a few more frames of picture (not sound) wait too, so the join's brightness smoothing can reach them
                 held_pre = min(JOIN_SMOOTH_BEFORE, max(0, body_end - start)) if keep else 0
                 emit(frames[start:body_end - held_pre])
@@ -2780,6 +2823,10 @@ class LCH3Assemble:
                 raise RuntimeError(f"ffmpeg could not write the movie (error {enc.returncode}). Is the disk full?")
             wav = os.path.join(tmp, "a.wav")
             full_audio = np.concatenate(audio_out, axis=1)
+            full_audio = background.lay(full_audio, [(segs[0]["index"], 0)] + [(i, int(round(at * spf))) for i, _, at in joins])
+            if background.note:
+                print(f"[LC H3] {background.note}")
+                _warn_ui(os.path.basename(folder), background.note, title="LC H3: background sound", life=20000)
             _write_wav(wav, full_audio, sr)
             # the prompt + workflow go on the joined movie as tags: CivitAI reads those from an uploaded video
             meta_in, meta_map = metadata_args(comfy_tags(prompt, extra_pnginfo), tmp, 2)

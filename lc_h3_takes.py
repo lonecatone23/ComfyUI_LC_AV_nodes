@@ -15,6 +15,8 @@ import shutil
 import time
 import uuid
 
+from . import lc_h3_background as _background
+
 FILES = (".mp4", "_part.mp4", "_tail.mp4", "_tail.wav", ".json", "_latent.safetensors", "_up.mp4", "_part_thumb.jpg")
 # the cast memory sits under segment 1's name but belongs to the project: it never moves with a shot
 _PROJECT_FILES = re.compile(r"seg_001_(memory|face_ref)")
@@ -379,7 +381,14 @@ def _joined_now(folder: str, plan: dict) -> dict:
     for k in range(1, len(plan.get("shots") or []) + 1):
         m = live_meta(folder, k)
         out.append([m.get("take_id") or os.path.getsize(seg._seg_path(folder, k, ".mp4")), m.get("mode")])
-    return {"takes": out}
+    now = {"takes": out}
+    background = _background.ids(folder)
+    if background:
+        now["background"] = background
+    cuts = [[k, s["listen"]["cut"]] for k, s in enumerate(plan.get("shots") or [], start=1) if isinstance(s.get("listen"), dict)]
+    if cuts:  # 👂 another second to cut at joins the movie again
+        now["listen"] = cuts
+    return now
 
 
 def note_joined(folder: str, plan: dict) -> None:

@@ -202,14 +202,9 @@ function fit(node) {
   });
 }
 
-/** A section folded or opened: the node's bottom edge moves by exactly the height the panel lost or gained, so
- * opening it again gives back what folding took. */
-function shrink(node, before) {
-  const inner = node.__lcst?.inner;
-  if (!inner || !before) return;
-  const delta = inner.offsetHeight - before;
-  node.__lcstPrev = height(node);
-  node.setSize([node.size[0], Math.max(200, node.size[1] + delta)]);
+/** A section folded or opened: the node keeps the size the user gave it, the panel scrolls. */
+function refold(node) {
+  node.__lcstPrev = height(node); // opening a section isn't new content: fit() leaves the node alone
   node.setDirtyCanvas?.(true, true);
 }
 
@@ -977,6 +972,28 @@ function rollSrc(d, i) {
   let k = i;
   while (k > 0 && d.shots[k]?.join === "roll") k--;
   return [d.shots[k], k + 1];
+}
+
+/** 👂 The shot whose recorded line this listener's card hears (the one right before it), or null. */
+function heardFrom(d, i) {
+  const li = d.shots[i]?.listen;
+  return li && i && d.shots[i - 1].id === li.of ? d.shots[i - 1] : null;
+}
+
+/** Can the movie cut to a listener during this shot? A recorded line, said on camera, with someone else in the cast. */
+function canListen(d, i, names) {
+  const s = d.shots[i];
+  return !!(s.line_audio?.filename && names.includes(s.speaker) && names.length > 1 && !s.listen);
+}
+
+/** Listeners stay right behind their speaker's shot, whatever was moved. */
+function followListeners(d) {
+  for (const l of d.shots.filter((s) => s.listen)) {
+    const at = d.shots.findIndex((s) => s.id === l.listen.of);
+    if (at < 0) continue;
+    d.shots.splice(d.shots.indexOf(l), 1);
+    d.shots.splice(d.shots.findIndex((s) => s.id === l.listen.of) + 1, 0, l);
+  }
 }
 
 /** The place a shot is in: its own pick, else the shot before's, else the first place (as the server works it out). */
@@ -1853,7 +1870,7 @@ function exportProject(node, anchor) {
   if (!String(d.project || "").trim()) return status(node, "✋ Name the project and 💾 Save it first.", true);
   const { menu, close } = openMenu(anchor, `<div class="lcst-tip" style="max-width:300px">One zip with the story, plan and every picture
       the project uses. 📥 Import it on the other computer.</div>
-    <label class="lcst-row" style="gap:6px"><input type="checkbox" data-r> Include the renders (every take and the movie: much bigger)</label>
+    <label class="lcst-row" style="gap:6px"><input type="checkbox" data-r checked> Include the renders (every take and the movie: much bigger)</label>
     <div class="lcst-row"><button class="lcst-b pri" data-go>📦 Export</button></div>`);
   menu.querySelector("[data-go]").onclick = async () => {
     const renders = menu.querySelector("[data-r]").checked;
@@ -2482,14 +2499,16 @@ function render(node) {
       <button class="lcst-b" data-minall="0" title="Show every shot in full">▾ all</button></div><div class="lcst-pb">
     <div class="lcst-board" data-board></div>
     ${d.shots.map((s, i) => { const rs = rollSrc(d, i); const src = rs ? rs[0] : s; const lk = rs ? " disabled" : "";
+      const hf = heardFrom(d, i), ll = s.listen ? " disabled" : "";  // a listener's line, place and length come from the speaker's shot
+      const next = d.shots[i + 1]?.listen?.of === s.id ? d.shots[i + 1] : null;
       if ((node.properties?.lcstMin || []).includes(s.id)) {
-        const sum = `${rs ? "🎞" : "✂"} ${src.framing || "wide shot"} · ${s.subject || "everyone"}${s.line ? ` · ${s.speaker || "?"}: \u201c${s.line}\u201d` : ""}${s.action ? ` · ${s.action}` : ""}`;
+        const sum = `${rs ? "🎞" : s.listen ? "👂" : "✂"} ${src.framing || "wide shot"} · ${s.subject || "everyone"}${s.line ? ` · ${s.speaker || "?"}: \u201c${s.line}\u201d` : ""}${s.action ? ` · ${s.action}` : ""}`;
         return `<div class="lcst-card lcst-min"><div class="lcst-row">
           <span class="lcst-n">${i + 1}</span>
           <button class="lcst-b" data-min="${i}" title="Show this shot">▸</button>
           <span class="lcst-sum" title="${esc(sum)}">${esc(sum)}</span>
-          <button class="lcst-b" data-mv="${i}|-1" title="Move up" ${i ? "" : "disabled"}>↑</button>
-          <button class="lcst-b" data-mv="${i}|1" title="Move down" ${i < d.shots.length - 1 ? "" : "disabled"}>↓</button>
+          <button class="lcst-b" data-mv="${i}|-1" title="Move up" ${i && !s.listen ? "" : "disabled"}>↑</button>
+          <button class="lcst-b" data-mv="${i}|1" title="Move down" ${i < d.shots.length - (next ? 2 : 1) && !s.listen ? "" : "disabled"}>↓</button>
           <button class="lcst-b" data-del="shots|${i}" title="Remove this shot">${TRASH}</button>
         </div></div>`;
       }
@@ -2500,14 +2519,14 @@ function render(node) {
           <select data-s="${i}" data-f="framing"${lk} title="How the shot is framed">${opts(FRAMINGS, src.framing || "wide shot")}</select>
           <select data-s="${i}" data-f="subject" title="Who the shot is on. nobody: no people in it, the place alone (only a voiceover can speak)">${opts(["everyone", "nobody", ...names], names.includes(s.subject) || s.subject === "nobody" ? s.subject : "everyone", { nobody: "nobody (empty)" })}</select>
           <select data-s="${i}" data-f="move" title="Camera move">${opts(MOVES, s.move || "still")}</select>
-          ${i ? `<select data-s="${i}" data-f="join" title="cut: a new shot. keep rolling: no cut, the camera carries straight on from the shot before">${opts(["cut", "roll"], s.join === "roll" ? "roll" : "cut", { cut: "✂ cut", roll: "🎞 keep rolling" })}</select>` : ""}
+          ${i && !s.listen ? `<select data-s="${i}" data-f="join" title="cut: a new shot. keep rolling: no cut, the camera carries straight on from the shot before">${opts(["cut", "roll"], s.join === "roll" ? "roll" : "cut", { cut: "✂ cut", roll: "🎞 keep rolling" })}</select>` : ""}
           ${rs ? `<span class="lcst-tip" title="Keep rolling carries the camera straight on: the framing, the place, the 🌐 angle and the clothes come from shot ${rs[1]} (who is in it stays yours: someone can walk in), and the opening frames are the shot before's last moment (no start frame or blocking). Change them on shot ${rs[1]}, or make this a cut.">🔒 from shot ${rs[1]}</span>` : ""}
-          <select data-s="${i}" data-f="where"${lk} title="Where this shot is">${opts(["", ...places], !rs && places.includes(s.where) ? s.where : "", { "": i ? "same place" : places[0] || "place…" })}</select>
-          <input class="lcst-sec" data-s="${i}" data-f="seconds" value="${esc(s.seconds)}" placeholder="auto" title="Length in seconds. Empty = auto (fits the line). Your number wins; a line that can't fit stretches it.">
+          <select data-s="${i}" data-f="where"${lk || ll} title="Where this shot is">${opts(["", ...places], !rs && places.includes(s.where) ? s.where : "", { "": i ? "same place" : places[0] || "place…" })}</select>
+          <input class="lcst-sec" data-s="${i}" data-f="seconds"${ll} value="${s.listen ? "" : esc(s.seconds)}" placeholder="auto" title="Length in seconds. Empty = auto (fits the line). Your number wins; a line that can't fit stretches it.">
           ${String(s.seconds ?? "").trim() ? `<button class="lcst-b" data-auto="${i}" title="Back to auto: the length fits the line again">auto</button>` : ""}
           <span style="flex:1"></span>
-          <button class="lcst-b" data-mv="${i}|-1" title="Move up" ${i ? "" : "disabled"}>↑</button>
-          <button class="lcst-b" data-mv="${i}|1" title="Move down" ${i < d.shots.length - 1 ? "" : "disabled"}>↓</button>
+          <button class="lcst-b" data-mv="${i}|-1" title="Move up" ${i && !s.listen ? "" : "disabled"}>↑</button>
+          <button class="lcst-b" data-mv="${i}|1" title="Move down" ${i < d.shots.length - (next ? 2 : 1) && !s.listen ? "" : "disabled"}>↓</button>
           <button class="lcst-b" data-del="shots|${i}" title="Remove this shot">${TRASH}</button>
         </div>
         <textarea rows="2" data-s="${i}" data-f="action" placeholder="What happens (before the line). Or write timed beats: At 0.00 seconds, ... At 2.40 seconds, ...">${esc(s.action)}</textarea>
@@ -2516,7 +2535,11 @@ function render(node) {
             `<span class="lcst-tip">👗 ${esc(nm)}</span><select data-so="${i}|${esc(nm)}"${lk} title="${esc(nm)}'s outfit from this shot on (blank = as before)">
               <option value="">as before</option>${items.map((x) => `<option value="${esc(x.id)}"${s.outfit?.[nm] === x.id ? " selected" : ""}>${esc(x.label)}${x.card ? "" : " · cast card"}${x.pic ? "" : " (no picture)"}</option>`).join("")}</select>`).join("")}
         </div>` : ""}
-        <div class="lcst-row">
+        ${s.listen ? `<div class="lcst-row">
+          <span class="lcst-tip" style="flex:1" title="The same recorded line, heard instead of said. The line, the place and the length follow the shot before.">👂 ${hf ? `listens to ${esc(hf.speaker || "?")}: \u201c${esc(hf.line)}\u201d` : "its speaker's shot is gone"}</span>
+          ${hf ? `<span class="lcst-tip">cut at</span><input class="lcst-sec" data-lcut="${i}" value="${esc(s.listen.cut ?? "")}" placeholder="auto" title="Seconds into the line. Empty = auto, a little before the middle. A new number only joins the movie again.">
+          ${s.framing === "over the shoulder" ? `<select data-lside="${i}" title="Which side of the picture ${esc(hf.speaker)} is on in the shot before. Kept the same here, so nobody trades places at the cut.">${opts(["left", "right"], s.listen.side || "right", { left: `${hf.speaker} on the left`, right: `${hf.speaker} on the right` })}</select>` : ""}` : ""}
+        </div>` : `<div class="lcst-row">
           <select data-s="${i}" data-f="speaker" style="width:100px" title="Who says the line. (V.O.) = voiceover: heard off screen, lips closed">${opts(["", ...names, ...names.map((n) => n + " (V.O.)")], s.speaker || "", { "": "no line" })}</select>
           <input data-s="${i}" data-f="line" value="${esc(s.line)}" placeholder="The line, word for word" style="flex:1">
           <span class="lcst-tip" data-wc="${i}">${words(s.line) ? words(s.line) + " words" : ""}</span>
@@ -2524,7 +2547,8 @@ function render(node) {
             ? `Recorded line: ${s.line_audio.filename} (${s.line_audio.seconds} s). Make locks it into the sound when the shot says the line, so the mouth moves to your voice. Click to change.`
             : "Recorded line (optional): pick a clip you made in Voice Studio. Make puts it in the sound at the second the line is said, and the shot's length fits it.")}">🎙${s.line_audio?.filename ? " " + Number(s.line_audio.seconds || 0).toFixed(1) + " s" : ""}</button>
           ${s.line_audio?.filename ? `<button class="lcst-b" data-norec="${i}"${lk} title="Remove the recorded line (H3 speaks the line itself again)">×</button>` : ""}
-        </div>
+          ${canListen(d, i, names) || next ? `<select data-lsn="${i}" style="width:104px" title="Cut to the person listening in the middle of this line, while the voice plays on. Adds their shot right after this one.">${opts(["", "close-up", "over the shoulder"], next ? (["close-up", "over the shoulder"].includes(next.framing) ? next.framing : "close-up") : "", { "": "👂 no cut", "close-up": "👂 close-up", "over the shoulder": "👂 over the shoulder" })}</select>` : ""}
+        </div>`}
         <div class="lcst-row">
           ${slotHTML(s.start, `data-start="${i}" title="${esc(s.start?.filename ? `Start frame: ${s.start.filename}\nClick to change, or drop a picture here` : "Start frame (cuts only): the first frame, kept exactly. The one way to get a background exactly: e.g. the person in front of this shot's 360 view (saved in the project's views folder).")}"`, "🖼 start").replace('class="lcst-slot"', `class="lcst-slot sm${rs ? " lcst-lock" : ""}"`).replace('<button class="x" data-clr>×</button>', REDO)}
           <input data-s="${i}" data-f="after" value="${esc(s.after)}" placeholder="What happens after the line (optional)" style="flex:1">
@@ -2824,6 +2848,41 @@ function render(node) {
     d.shots[Number(b.dataset.norec)].line_audio = null;
     save(true);
   }));
+  q("[data-lsn]").forEach((sel) => (sel.onchange = async () => {
+    const i = Number(sel.dataset.lsn), s = d.shots[i];
+    const l = d.shots[i + 1]?.listen?.of === s.id ? d.shots[i + 1] : null;
+    if (!sel.value) {
+      if (l) d.shots.splice(i + 1, 1);
+    } else if (l) l.framing = sel.value;
+    else {
+      const others = names.filter((n) => n !== s.speaker);
+      const said = `${s.subject || ""} ${s.action || ""} ${s.after || ""}`.toLowerCase();
+      const who = others.find((n) => said.includes(n.toLowerCase())) || others.find((n) => d.shots.some((x) => x !== s && x.subject === n && shotPlace(d, d.shots.indexOf(x)) === shotPlace(d, i))) || others[0];
+      const card = d.cast.find((c) => String(c.name || "").trim() === who) || {};
+      const their = ["woman", "girl"].includes(card.who) ? "her" : ["man", "boy"].includes(card.who) ? "his" : "their";
+      d.shots.splice(i + 1, 0, { id: uid("s"), listen: { of: s.id, cut: "", side: "right" }, framing: sel.value, subject: who, move: "still", join: "cut",
+        where: "", action: `${who} listens, ${their} lips closed.`, speaker: "", line: "", after: "", seconds: "" });
+      const made = d.shots[i + 1];
+      save(true);
+      const j = await api.fetchApi(`/lc_h3/story/speaker_side?project=${encodeURIComponent(d.project || "")}&shot=${encodeURIComponent(s.id)}`).then((r) => r.json()).catch(() => ({}));
+      const now = getData(node);  // the board may have changed while the finished shot was read
+      const mine = now.shots.find((x) => x.id === made.id);
+      if (j.side && mine?.listen && mine.listen.side !== j.side) {
+        mine.listen.side = j.side;
+        setData(node, now, true);
+      }
+      return;
+    }
+    save(true);
+  }));
+  q("[data-lcut]").forEach((el) => (el.oninput = () => {
+    d.shots[Number(el.dataset.lcut)].listen.cut = el.value.trim().replace(",", ".");
+    save(false);
+  }));
+  q("[data-lside]").forEach((sel) => (sel.onchange = () => {
+    d.shots[Number(sel.dataset.lside)].listen.side = sel.value;
+    save(true);
+  }));
   q("[data-rm],[data-rmw],[data-rmo]").forEach((sel) => (sel.onmousedown = () => refmodFetch(node)));
   q("[data-rm]").forEach((sel) => (sel.onchange = () => {
     d.cast[Number(sel.dataset.rm)].refmod = sel.value || null;
@@ -2864,13 +2923,19 @@ function render(node) {
       }, 2500);
       return;
     }
-    d[list].splice(Number(i), 1);
+    const [gone] = d[list].splice(Number(i), 1);
+    if (list === "shots" && d.shots[Number(i)]?.listen?.of === gone.id) d.shots.splice(Number(i), 1);  // its listener goes with it
     save(true);
   }));
   q("[data-mv]").forEach((b) => (b.onclick = () => {
     const [i, dir] = b.dataset.mv.split("|").map(Number);
     const [s] = d.shots.splice(i, 1);
-    d.shots.splice(i + dir, 0, s);
+    let to = i + dir;
+    if (dir > 0 && d.shots[i]?.listen?.of === s.id) to += 1;  // step over its own listener
+    if (dir > 0 && d.shots[to]?.listen) to += 1;
+    if (dir < 0 && d.shots[to]?.listen) to -= 1;
+    d.shots.splice(Math.max(0, to), 0, s);
+    followListeners(d);
     save(true);
   }));
   q("[data-keep]").forEach((b) => (b.onclick = () => {
@@ -2969,10 +3034,9 @@ function render(node) {
       const set = new Set(node.properties?.lc_story_folded || []);
       set.has(key) ? set.delete(key) : set.add(key);
       node.properties = { ...(node.properties || {}), lc_story_folded: [...set] };
-      const before = face.inner.offsetHeight;
       sec.classList.toggle("min", set.has(key));
       h.querySelector(".lcst-fold").textContent = set.has(key) ? "▸" : "▾";
-      shrink(node, before);
+      refold(node);
     };
   });
 
@@ -3072,6 +3136,20 @@ async function suiteTick(node) {
     node.__lcstSuiteBusy = false;
   }
 }
+
+// 📁 Project's 📦 / 📥: "lc-h3-flush" saves the open boards first, "lc-h3-reload" loads a project that was replaced on disk
+document.addEventListener("lc-h3-flush", (e) => {
+  for (const n of everyNode())
+    if (n.type === SUITE && n.__lcst && getData(n).project && hasContent(getData(n)) && boardSig(getData(n)) !== n.__lcstSuiteSig)
+      e.detail.wait.push(saveProject(n).then(() => (n.__lcstSuiteSig = boardSig(getData(n)))));
+});
+document.addEventListener("lc-h3-reload", (e) => {
+  for (const n of everyNode())
+    if (n.type === SUITE && n.__lcst && getData(n).project === e.detail.project) {
+      n.__lcstSuiteSig = boardSig(getData(n)); // the board on screen is the old one: never saved over the new
+      n.__lcstSuiteProj = "\u0000";
+    }
+});
 
 app.registerExtension({
   name: "LC.AV.H3Story",

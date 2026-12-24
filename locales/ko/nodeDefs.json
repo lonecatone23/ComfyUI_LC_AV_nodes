@@ -228,6 +228,9 @@
       "selection": {
         "name": "selection",
         "tooltip": "cut: 핸들 사이 구간만 내보냅니다. mark: 영상 전체를 내보내고, 핸들은 구간만 표시해 start_time / end_time으로 보냅니다(LC H3 Redo가 다시 만들 구간으로 씁니다)."
+      },
+      "project": {
+        "tooltip": "Showrunner 프로젝트 이름. 경로가 비어 있으면 프로젝트의 최신 영화(초안 또는 가장 최근 redo)를 열어요. 다른 파일을 쓰려면 경로를 입력하세요."
       }
     },
     "outputs": {
@@ -637,6 +640,12 @@
       },
       "fixed_seed": {
         "tooltip": "0 = 샷마다, 다시 할 때마다 새로운 무작위 시드. 다른 숫자: 모든 샷이 그 시드를 쓰고, 다시 해도 같습니다. 한 가지만 바꿔 비교할 때 쓰세요. 테이크의 시드는 Make의 info에 나옵니다."
+      },
+      "background": {
+        "tooltip": "장소마다의 소리(비, 파도, 방 소리)를 녹음 대사 🎙 샷까지 포함해 그 장소의 모든 샷 아래에 깝니다. 소리는 그 장소의 대사 없는 샷에서 가져오므로 하나가 필요합니다. 샷은 다시 만들지 않습니다."
+      },
+      "background_volume": {
+        "tooltip": "배경 소리를 목소리보다 얼마나 낮출지(dB). -30 = 작지만 들림, -27 = 또렷하게 들림. 숫자를 바꿔도 영화를 다시 이어 붙이기만 합니다."
       }
     },
     "outputs": {
@@ -860,6 +869,12 @@
       },
       "track_5": {
         "tooltip": "track_5(길이, 샘플레이트, 채널 수 무관)"
+      },
+      "music_fade_in": {
+        "tooltip": "음악이 서서히 들어오는 데 걸리는 초(음악 시작 지점부터). 0 = 페이드 없음."
+      },
+      "music_fade_out": {
+        "tooltip": "믹스 끝에서 음악이 서서히 사라지는 데 걸리는 초. 0 = 페이드 없음."
       }
     }
   },
@@ -1564,6 +1579,12 @@
       },
       "overwrite": {
         "tooltip": "켜짐: 같은 이름의 RefMod를 바꾸므로, 그것을 로드하는 워크플로가 새 파일을 씁니다. 꺼짐: name_2, name_3 …으로 저장합니다."
+      },
+      "project": {
+        "tooltip": "Showrunner 프로젝트 이름: models/refmods 대신 그 프로젝트 폴더(output/LC_H3/<project>/<subfolder>)에 저장해요. 프로젝트 카드에서는 In this project 아래에 나와요. 비워 두면 models/refmods."
+      },
+      "proof_sheet": {
+        "tooltip": "모든 각도를 원본 크기로 설명이 달린 한 장에 함께 저장해요(RefMod 옆의 <name>_proof.jpg). 쓰기 전에 확인하는 용도예요. save가 켜져 있을 때만 작동해요."
       }
     },
     "outputs": {

@@ -1,7 +1,8 @@
 """
 LC H3 project export / import (no node)
 ---------------------------------------
-📦 Export and 📥 Import on LC H3 Story: a whole movie project as one zip, to carry it to another computer.
+📦 Export and 📥 Import on LC H3 Project 📁 (and the old LC H3 Story): a whole movie project as one zip, to carry it to
+another computer.
 
 A project folder (output/LC_H3/<project>/) only points at most of its pictures: the cast, outfit, place, prop and
 start-frame pictures live in ComfyUI's input folder (input/lc_h3_refs/...). Export packs the folder plus every
@@ -9,13 +10,17 @@ picture, video and sound its files point at; Import puts them back on the other 
 that machine's folders.
 
   GET  /lc_h3/story/export?project=NAME&renders=0|1   -> <project>.zip (renders = takes/ and the finished movie)
-  POST /lc_h3/story/import  multipart: file, name?, overwrite?  -> {project, pictures, renamed, missing}
+  POST /lc_h3/story/export_prepare  {project, renders}      -> {file, project, mb, files}, then
+  GET  /lc_h3/story/export_file?file=                        -> the zip, straight to the browser's downloads (any size)
+  POST /lc_h3/story/import  multipart: file, name?, overwrite?, convert?  -> {project, pictures, renamed, missing}
                                                                  409 {exists, suggest} when the name is taken
 
 🎴 RefMods on the cast cards travel too (small files). Shot LoRAs don't: they are named in the manifest, and Import
 says which ones this computer doesn't have.
 
-Zip layout: lc_export.json (manifest), project/<files>, input/<rel path>, output/<rel path>, refmods/<rel path>.
+Zip layout: lc_export.json (manifest), <project>/<the folder as it is>, input/<rel path>, output/<rel path>,
+refmods/<rel path>. Older exports have project/ instead of the project's name (manifest without "root"). A project
+folder someone zipped by hand (no manifest) is read too: the folder with the story in it is the project.
 """
 
 from __future__ import annotations
@@ -81,6 +86,10 @@ def _inside(path: str, base: str) -> bool:
 
 def _rel(path: str, base: str) -> str:
     return os.path.relpath(os.path.realpath(path), base).replace("\\", "/")
+
+
+STORY_FILES = ("story.json", "plan.json", "project.json")
+TOPS = ("project", "input", "output", "refmods")
 
 
 def _renders(rel: str) -> bool:
@@ -191,16 +200,17 @@ def export_zip(project: str, renders: bool = False) -> tuple[str, str]:
         except OSError:
             pass
     out = os.path.join(_EXPORTS, f"{name}.zip")
+    root = name if name.lower() not in TOPS else "project"  # the zip opens as the project's own folder tree
     files, times = 0, {}
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as z:
-        for root, _dirs_, fs in os.walk(folder):
+        for at, _dirs_, fs in os.walk(folder):
             for f in fs:
-                p = os.path.join(root, f)
+                p = os.path.join(at, f)
                 rel = _rel(p, rfolder)
                 if (not renders and _renders(rel)) or f.endswith(".tmp"):
                     continue
                 times[rel] = os.path.getmtime(p)  # a zip's own dates are 2 s steps in local time: too rough for "changed since made"
-                z.write(p, "project/" + rel, compress_type=zipfile.ZIP_STORED if f.lower().endswith(STORED) else None)
+                z.write(p, f"{root}/{rel}", compress_type=zipfile.ZIP_STORED if f.lower().endswith(STORED) else None)
                 files += 1
         for (base, rel), p in sorted(extra.items()):
             z.write(p, f"{base}/{rel}", compress_type=zipfile.ZIP_STORED if p.lower().endswith(STORED) else None)
@@ -208,7 +218,7 @@ def export_zip(project: str, renders: bool = False) -> tuple[str, str]:
             if p and _safe_member("refmods/" + n):
                 z.write(p, "refmods/" + n, compress_type=zipfile.ZIP_STORED)
         z.writestr("lc_export.json", json.dumps({
-            "format": FORMAT, "version": 1, "project": name, "renders": bool(renders),
+            "format": FORMAT, "version": 2, "project": name, "root": root, "renders": bool(renders),
             "made": datetime.datetime.now().isoformat(timespec="seconds"),
             "input_dir": dirs["input"], "output_dir": dirs["output"],
             "times": times, "project_files": files, "pictures": sorted(f"{b}/{r}" for b, r in extra),
@@ -227,12 +237,87 @@ def _free_name(name: str) -> str:
     return f"{name} {k}"
 
 
-def _safe_member(m: str) -> str | None:
-    """A zip entry as a clean relative path under one of the three tops, or None (absolute, .., drive, odd top)."""
+def _safe_member(m: str, root: str = "project") -> str | None:
+    """A zip entry as a clean relative path under one of the tops, or None (absolute, .., drive, odd top). root = what the
+    zip calls the project's folder; it comes back as project/."""
     m = m.replace("\\", "/")
     if m.startswith("/") or ":" in m or any(p in ("..", "") for p in m.rstrip("/").split("/")):
         return None
-    return m if m == "lc_export.json" or m.split("/", 1)[0] in ("project", "input", "output", "refmods") else None
+    if root != "project" and m.startswith(root + "/"):
+        return "project/" + m[len(root) + 1:]
+    return m if m == "lc_export.json" or m.split("/", 1)[0] in TOPS else None
+
+
+def _by_hand(z, filename: str) -> tuple[dict, list]:
+    """A project folder zipped by hand: (a manifest for it, its members). The topmost folder with a story or a plan in it
+    is the project; whatever else is in the zip stays out."""
+    names = {i.filename.replace("\\", "/"): i for i in z.infolist() if not i.is_dir()}
+    tops = {n.rsplit("/", 1)[0] if "/" in n else "" for n in names if n.rsplit("/", 1)[-1] in STORY_FILES}
+    if not tops:
+        raise ValueError("There is no Showrunner project in this zip (no story.json, plan.json or project.json).")
+    depth = min(t.count("/") + bool(t) for t in tops)
+    tops = sorted(t for t in tops if t.count("/") + bool(t) == depth)
+    if len(tops) > 1:
+        raise ValueError(f"This zip has {len(tops)} projects in it ({', '.join(t.rsplit('/', 1)[-1] for t in tops[:4])}). Zip one at a time.")
+    top = tops[0]
+    members = []
+    for n, info in names.items():
+        if top and not n.startswith(top + "/"):
+            continue
+        m = _safe_member("project/" + (n[len(top) + 1:] if top else n))
+        if not m:
+            raise ValueError(f"Unsafe path in the zip: {info.filename}")
+        members.append((m, info))
+    strings, was = [], ""
+
+    def walk(x):
+        for v in x.values() if isinstance(x, dict) else x if isinstance(x, list) else ():
+            walk(v)
+        if isinstance(x, str) and len(x) < 1024:
+            strings.append(x.replace("\\", "/"))
+
+    for m, info in members:
+        if m.endswith(".json") and info.file_size < 32 * 1024 * 1024:
+            try:
+                data = json.loads(z.read(info).decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                continue
+            if m in tuple("project/" + f for f in STORY_FILES) and isinstance(data, dict):
+                was = was or str(data.get("project") or "")
+            walk(data)
+
+    def base(pattern):  # where the other computer had its output / input folder
+        hits = [h.group(1) for h in (re.match(pattern, s) for s in strings) if h]
+        return max(set(hits), key=hits.count) if hits else ""
+
+    return ({"format": FORMAT, "project": _name(top.rsplit("/", 1)[-1] or was or os.path.splitext(os.path.basename(filename))[0]),
+             "was": was, "output_dir": base(r"((?:[A-Za-z]:|/).*?)/LC_H3/"), "input_dir": base(r"((?:[A-Za-z]:|/).*?/input)/"),
+             "renders": any(m.startswith("project/takes/") for m, _ in members)}, members)
+
+
+def _lost_pictures(folder: str, dirs: dict) -> list:
+    """The pictures and sounds the story points at that aren't on this computer."""
+    out = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            fn = x.get("filename")
+            if isinstance(fn, str) and fn and x.get("type", "input") in ("input", "output"):
+                base = x.get("type") or "input"
+                rel = "/".join(p for p in (str(x.get("subfolder") or "").strip("/\\").replace("\\", "/"), fn) if p)
+                if not os.path.isfile(os.path.join(dirs[base], *rel.split("/"))):
+                    out.append(f"{base}/{rel}")
+        for v in x.values() if isinstance(x, dict) else x if isinstance(x, list) else ():
+            walk(v)
+
+    for f in ("story.json", "project.json"):
+        try:
+            with open(os.path.join(folder, f), encoding="utf-8") as h:
+                walk(json.load(h))
+            break
+        except (OSError, ValueError):
+            continue
+    return list(dict.fromkeys(out))
 
 
 def _fix_paths(data, rename: dict, old_dirs: dict, dirs: dict):
@@ -371,23 +456,27 @@ def _own_files(folder: str, was: str, old_dirs: dict, dirs: dict) -> None:
         os.replace(path + ".tmp", path)
 
 
-def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
+def import_zip(path: str, name: str = "", overwrite: bool = False, filename: str = "") -> dict:
     dirs = _dirs()
     with zipfile.ZipFile(path) as z:
         try:
             man = json.loads(z.read("lc_export.json").decode("utf-8"))
         except KeyError:
-            raise ValueError("This zip isn't an LC H3 project export (no lc_export.json).")
-        if man.get("format") != FORMAT:
-            raise ValueError("This zip isn't an LC H3 project export.")
-        members = []
-        for info in z.infolist():
-            if info.is_dir():
-                continue
-            m = _safe_member(info.filename)
-            if not m:
-                raise ValueError(f"Unsafe path in the zip: {info.filename}")
-            members.append((m, info))
+            man = None
+        by_hand = man is None
+        if by_hand:
+            man, members = _by_hand(z, filename)
+        else:
+            if man.get("format") != FORMAT:
+                raise ValueError("This zip isn't a Showrunner project.")
+            members = []
+            for info in z.infolist():
+                if info.is_dir():
+                    continue
+                m = _safe_member(info.filename, str(man.get("root") or "project"))
+                if not m:
+                    raise ValueError(f"Unsafe path in the zip: {info.filename}")
+                members.append((m, info))
         need = sum(i.file_size for _, i in members)
         free = shutil.disk_usage(_root() if os.path.isdir(_root()) else dirs["output"]).free
         if need > free - 512 * 1024 * 1024:
@@ -473,7 +562,7 @@ def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
         with open(jf + ".tmp", "w", encoding="utf-8") as f:
             json.dump(data, f, indent=1, ensure_ascii=False)
         os.replace(jf + ".tmp", jf)
-    _own_files(folder, str(man.get("project") or ""), old_dirs, dirs)
+    _own_files(folder, str(man.get("was") or man.get("project") or ""), old_dirs, dirs)
     _restore_times(folder, members, man.get("times"))  # last: the rewrites above date the json files today
     missing = []
     for p in man.get("pictures", []):
@@ -481,6 +570,8 @@ def import_zip(path: str, name: str = "", overwrite: bool = False) -> dict:
         r = rename.get(p, p).split("/", 1)[1]
         if not os.path.isfile(os.path.join(dirs[base], *r.split("/"))):
             missing.append(p)
+    if by_hand:
+        missing = _lost_pictures(folder, dirs)
     from .lc_h3_refmod import refmod_path
 
     # what this computer still lacks: the RefMods and LoRAs the story names
@@ -514,6 +605,26 @@ try:
         return web.FileResponse(path, headers={"Content-Disposition": f'attachment; filename="{quoted}"',
                                                "Cache-Control": "no-store"})
 
+    @PromptServer.instance.routes.post("/lc_h3/story/export_prepare")
+    async def _export_prepare_route(request):
+        try:
+            body = await request.json()
+            path, fname = await asyncio.to_thread(export_zip, str(body.get("project") or ""), bool(body.get("renders", True)))
+            with zipfile.ZipFile(path) as z:
+                n = len(z.namelist()) - 1
+            return web.json_response({"file": fname, "mb": round(os.path.getsize(path) / 2 ** 20, 1), "files": n})
+        except Exception as exc:
+            print(f"[LC AV] movie/export: {exc}")
+            return web.json_response({"error": str(exc)}, status=400)
+
+    @PromptServer.instance.routes.get("/lc_h3/story/export_file")
+    async def _export_file_route(request):
+        name = os.path.basename(request.query.get("file", ""))
+        path = os.path.join(_EXPORTS, name)
+        if not name.endswith(".zip") or not os.path.isfile(path):
+            return web.json_response({"error": "That export is gone. Export it again."}, status=404)
+        return web.FileResponse(path, headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
     @PromptServer.instance.routes.post("/lc_h3/story/import")
     async def _import_route(request):
         tmp = None
@@ -525,6 +636,7 @@ try:
                 if part is None:
                     break
                 if part.name == "file":
+                    fields["filename"] = part.filename or ""
                     os.makedirs(_EXPORTS, exist_ok=True)
                     fd, tmp = tempfile.mkstemp(suffix=".zip", dir=_EXPORTS)
                     with os.fdopen(fd, "wb") as out:
@@ -540,7 +652,12 @@ try:
             if not zipfile.is_zipfile(tmp):
                 return web.json_response({"error": "That file isn't a zip."}, status=400)
             res = await asyncio.to_thread(import_zip, tmp, fields.get("name", ""),
-                                          fields.get("overwrite", "") in ("1", "true", "yes"))
+                                          fields.get("overwrite", "") in ("1", "true", "yes"), fields.get("filename", ""))
+            if fields.get("convert", "") in ("1", "true", "yes"):  # the Suite: a project from an older version gets its own copy of every file
+                from .lc_h3_story import convert_project
+
+                c = await asyncio.to_thread(convert_project, res["project"])
+                res.update(converted=bool(c.get("converted")), copied=int(c.get("copied") or 0))
             return web.json_response(res)
         except NameTaken as exc:
             return web.json_response({"error": str(exc), "exists": exc.name, "suggest": exc.suggest}, status=409)

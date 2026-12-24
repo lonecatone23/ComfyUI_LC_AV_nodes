@@ -228,6 +228,9 @@
       "selection": {
         "name": "selection",
         "tooltip": "cut：只输出两个滑块之间的那一段。mark：输出整段视频，滑块只标出一段，作为 start_time / end_time 输出（LC H3 Redo 用它作为要重做的部分）。"
+      },
+      "project": {
+        "tooltip": "Showrunner 项目名。路径留空时，会打开该项目最新的影片（草稿，或你最近一次的 redo）。填写路径可使用其他文件。"
       }
     },
     "outputs": {
@@ -637,6 +640,12 @@
       },
       "fixed_seed": {
         "tooltip": "0 = 每个镜头、每次重做都用新的随机种子。其他数字：所有镜头都用这个种子，重做也一样，方便只改一处来比较。take 的种子显示在 Make 的 info 里。"
+      },
+      "background": {
+        "tooltip": "把每个地点自己的声音（雨声、海浪、房间声）铺在该地点的所有镜头下面，包括有录音台词 🎙 的镜头。声音取自该地点没有台词的镜头，所以需要有一个。不会重做任何镜头。"
+      },
+      "background_volume": {
+        "tooltip": "背景声比人声低多少（dB）。-30 = 轻但听得到，-27 = 清楚听到。换个数字只会重新拼接影片。"
       }
     },
     "outputs": {
@@ -860,6 +869,12 @@
       },
       "track_5": {
         "tooltip": "track_5（任意长度、采样率或声道数）"
+      },
+      "music_fade_in": {
+        "tooltip": "音乐淡入所需的秒数，从它开始的位置算起。0 = 不淡入。"
+      },
+      "music_fade_out": {
+        "tooltip": "音乐在混音结尾淡出所需的秒数。0 = 不淡出。"
       }
     }
   },
@@ -1564,6 +1579,12 @@
       },
       "overwrite": {
         "tooltip": "开：同名的 RefMod 会被替换，加载它的工作流会用到新的。关：保存为 name_2、name_3 ……"
+      },
+      "project": {
+        "tooltip": "Showrunner 项目名：保存到该项目的文件夹（output/LC_H3/<project>/<subfolder>），而不是 models/refmods。项目的卡片会把它列在 In this project 下。留空 = models/refmods。"
+      },
+      "proof_sheet": {
+        "tooltip": "同时把每个角度以全尺寸保存到一张带说明的拼图上，即 RefMod 旁边的 <name>_proof.jpg，方便使用前检查。仅在 save 打开时有效。"
       }
     },
     "outputs": {

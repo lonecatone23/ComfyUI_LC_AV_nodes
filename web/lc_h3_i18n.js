@@ -47,7 +47,7 @@ async function dict(code) {
         .join("");
       patterns.push([new RegExp(`^${re}$`), tr]);
     }
-    dicts[code] = { exact, patterns };
+    dicts[code] = { exact, patterns, raw };
   } catch (_) {
     dicts[code] = { exact: new Map(), patterns: [] };
   }
@@ -79,6 +79,12 @@ function apply(el, d) {
   } else {
     el.removeAttribute("data-lc-tr");
   }
+}
+
+/** A message in the reader's language, for toasts and questions. en is the English key; {name} parts come from vars. */
+export async function tx(en, vars = {}) {
+  const d = await dict(lang());
+  return (d?.raw?.[en] || en).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
 }
 
 const inStory = (el) => el.closest?.('[class*="lcst"]');

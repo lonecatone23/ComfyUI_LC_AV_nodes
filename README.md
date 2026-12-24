@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.27 · **65 nodes**
+* **Version:** 0.7.28 · **65 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -254,6 +254,10 @@ Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the s
 
 **LC H3 Story (Suite) 🎬 + the 📁 Project nodes** (Showrunner Suite only)
 - **LC H3 Project 📁**: picks the project every node in the workflow saves into. ➕ **new project** starts one. 📂 **No project** runs the workflow on its own (it saves to `output/LC_H3/_No project`).
+    - **📦 Export**: the whole project folder with its subfolders as one zip, every take and the movie included. Tick the box to leave those out for a small file.
+    - **📥 Import**: reads that zip, unpacks it into `output/LC_H3/<project>/` and opens it. Zips from older versions work too, and so does a project folder you zipped yourself.
+        - Name already taken? Import it under a new name or replace the old one (it moves to `output/LC_H3/_replaced`).
+        - ⚠️ A zip from this version needs this version or newer on the other computer.
 - **LC H3 Story (Suite) 🎬**: the same board as LC H3 Story, minus the project bar. The project comes from LC H3 Project and every edit saves itself.
     - The folder holds a copy of everything the story uses, so you can zip `output/LC_H3/<project>/` and it's the whole project.
     - A project made with the old Story node is converted the first time you pick it (the old file stays as `story_before_suite.json`).
@@ -289,6 +293,7 @@ LC Showrunner Library/
     - **seconds**: **auto** fits the beats and the line, or type your own. The number you type wins.
     - **Name (V.O.)** in the speaker list is a voiceover: heard off screen, lips stay closed.
     - 💡 One line over a cut: end it with `...` on this shot and start the next shot's line with `...`. The next shot picks the line up straight away.
+    - 👂 **Cut to listener** (on a shot with a recorded line 🎙): the picture cuts to the person listening in the middle of the line, and the voice plays on. Pick **close-up** or **over the shoulder** and their shot is added right after.
     - 🖼 **start** / 🏁 **end** pin the first or last frame. H3 copies a pinned frame exactly, so make it sharp.
     - 📐 draws boxes: who stands where. **✨** on the 🖼 start slot turns them into a start frame.
     - Count props once ("each holds one cup") or extras show up.
@@ -302,7 +307,7 @@ LC Showrunner Library/
 - **✨ on a picture slot** (cast, outfit, place, 🌐 360, prop, 🖼 start, 🏁 end) makes that picture. The Story switches on the part of the workflow that makes it, keeps Make off, runs once and puts everything back. A blank card name never writes over a picture, and **↶** brings back the picture before (the last 8 are kept). Press it while the movie renders and the picture is queued after the shot rendering now; the movie carries on after it.
 - **📐 size** (under the project name) shows the size the project is made at. Change it and the next Run makes every shot made at the old size again. **💾 Save as** keeps a variant under a new name. **🆕 New** clears the board (it warns first when there is unsaved progress).
 - **📦 Export / 📥 Import:** take a project to another computer. Export packs the story, plan and every picture it uses (they live in the input folder) into one zip; Import puts them back there and opens the project.
-    - Renders stay out unless you tick them in (every take plus the movie gets big).
+    - **Include the renders** is on: every take plus the movie. Untick it for a much smaller zip.
     - A name that's taken: import it under a new name, or replace it (the old folder moves to `output/LC_H3/_replaced`, nothing is deleted). A different picture with the same name is kept, the imported one gets `_imported` added.
 - The 🌐 shot angle is also the background of the 📐 boxes, so you place people on the view the shot will use.
 - **🌐 360 from card** (under a place's room picture): LC Vision reads the room picture and writes the whole place out, then ✨ draws the 360 from that. Needs LC Vision.
@@ -341,6 +346,7 @@ LC Showrunner Library/
 - A shot's 🎛 LoRAs go on a copy of the model for that shot only; the next cut starts from the pipe's model again.
 - Every tile on the Story shows what went into its take: **RefMod ✓ voice ✓ LoRA ✗**. Hover it for names and the reason something was left out.
     - A missing LoRA or picture also pops up before the GPU starts, so you can **Stop** and fix it.
+- **background** (off by default): runs each place's own sound (rain, waves, a room) under all of its shots, recorded lines 🎙 included. It comes from the place's shots without a line, so give each place one. **background_volume**: -30 dB is soft but there, -27 is clearly heard.
 - **fixed_seed**: 0 (default) = a new seed every time. Type a take's seed (it is in **info**) to change one thing and compare.
 - A line longer than **max_shot_seconds** is said over several parts, cut between sentences.
     - A recorded line 🎙 has to fit in one shot. The Story tells you when it won't.
