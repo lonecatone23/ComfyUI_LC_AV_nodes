@@ -240,8 +240,21 @@ def _frames(plan: dict):
     return seg, ovl
 
 
+def _video_size(width, height) -> tuple[int, int]:
+    """A video size as two whole numbers in a sane range. It can come from a project file (an imported project too) and
+    ends up in an ffmpeg filter, so nothing but a number may get through."""
+    try:
+        w, h = int(width), int(height)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("[LC H3] The video size saved with this project isn't a number.") from None
+    if not (16 <= w <= 16384 and 16 <= h <= 16384):
+        raise ValueError(f"[LC H3] The video size saved with this project is out of range: {w} x {h}.")
+    return w, h
+
+
 def _middle_frame(path: str, width: int, height: int, frames: int) -> torch.Tensor | None:
     """The middle frame of an mp4 (frames long) as IMAGE [1, H, W, 3], or None."""
+    width, height = _video_size(width, height)
     raw = subprocess.run([_ffmpeg_bin(), "-v", "error", "-ss", f"{max(0, frames // 2) / FPS:.3f}", "-i", path,
                           "-vf", f"scale={width}:{height}", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                          capture_output=True).stdout
@@ -365,6 +378,7 @@ def _anchor_of(folder: str, k: int, width: int, height: int):
 
 def _read_mp4_frames(path: str, width: int, height: int) -> torch.Tensor:
     """mp4 -> IMAGE tensor [N, H, W, 3] via ffmpeg (scaled to the canvas)."""
+    width, height = _video_size(width, height)
     cmd = [_ffmpeg_bin(), "-v", "error", "-i", path, "-vf", f"scale={width}:{height}:flags=lanczos",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     raw = subprocess.run(cmd, check=True, capture_output=True).stdout
@@ -2710,6 +2724,7 @@ class LCH3Assemble:
             w, h = segs[0]["up"]["width"], segs[0]["up"]["height"]
         else:
             w, h = segs[0]["width"], segs[0]["height"]
+        w, h = _video_size(w, h)
         sr = 48000
         spf = sr / FPS
         ff = _ffmpeg_bin()
