@@ -54,7 +54,8 @@ I wasn't quite happy with it and hardly used it. It had issues I wanted to fix.
 
 - **The project name carries over to every workflow.** **Load** one from the dropdown, or pick **➕ new project** and type its name.
 - ✋ ***Pick from the list when the project already exists.*** A typo in a new name makes a new folder.
-- 💡 You can **copy and paste** from one project to another, or import.
+- **Export** packs the whole project into one zip. **Import** opens it on another computer.
+- 💡 You can **copy and paste** from one project to another.
 - 📁 The folder tree 🪾 is broken down with detailed descriptions of what is where.
 
     ![Project folder tree](https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/14dcd8a3-db3f-47f8-a476-6da9b73a7506/original=true/project_tree.jpeg)
@@ -282,7 +283,7 @@ I wasn't quite happy with it and hardly used it. It had issues I wanted to fix.
 - **👗 Outfits:** a change of clothes, one card each.
     - **name:** a simple name: "red cocktail dress", "gym clothes". With a picture, it's all H3 reads. Never a list of pieces: shoes and pants in the words pull close-ups wide.
     - **description:** head to toe, a color with a shade for every item. Only the picture is made from it.
-    - Everyone starts in their cast card's outfit. To change, pick another on a shot with **👗**, or name it in the action ("Nova comes back in the red dress").
+    - Everyone starts in their cast card's outfit. To change, pick another next to their name on the shot, or name it in the action ("Nova comes back in the red dress").
 - **📍 Places:** one card per location.
     - **sound:** sounds you can hear, nothing else: "rain on the glass, cups clinking, footsteps".
         - ✋ **Never write who speaks** ("nobody speaks", "no voices"). Naming speech makes H3 speak.
@@ -292,12 +293,13 @@ I wasn't quite happy with it and hardly used it. It had issues I wanted to fix.
         - 💡 Have a 🌐 360? **🧭 from 360** cuts the other three sides out of it for you.
     - **🌐 360** (recommended): **one** panorama of the whole room. The Story cuts each shot's view out of it by itself.
         - Set it once: turn the viewer under the place until it shows what your wide shot shows (**📷 the wide shot faces**). Close-ups across a table get the reverse angle automatically.
+        - **▶ 360 prompt:** the exact words the 360 is made from. Something wrong in it? **✎ Edit**, **Use this text**, then **✨**.
 - **👜 Props:** only for an object that must look the same in every shot. ✋ Use the card's **exact words** in a shot's action ("Nova opens the red umbrella").
 - **📚 Library:** every cast, outfit, prop and 🌐 360 slot has a Library tab: 102 ready-made pictures. Browse them all: [LC H3 Library on Hugging Face](https://huggingface.co/datasets/Lonecatone23/lc-h3-library)
 - **🎞 Shots:** one card per shot, top to bottom is the movie.
     - **framing:** wide, side view, two-shot, medium, close-up, extreme close-up, over the shoulder, from behind, custom.
         - 💡 A face in a wide shot is only about 45 to 75 px wide, so mouths can garble. Use a medium shot, two-shot or over the shoulder when a face or a line matters.
-    - **who it's on:** the person the camera is on, **everyone**, or **nobody** (the place alone, only a voiceover can speak).
+    - **who's in it:** check the names, and pick each person's outfit right next to theirs. Only the people checked are sent to H3. Nobody checked is an empty shot (the place alone, only a voiceover can speak).
     - **move:** still is the safest.
     - **✂ cut / 🎞 keep rolling:** cut almost always. Keep rolling carries straight on from the end of the shot before, and 🔒 locks its framing, place and outfits to that shot.
     - **seconds:** empty (**auto**) fits the action and the line.
@@ -308,6 +310,7 @@ I wasn't quite happy with it and hardly used it. It had issues I wanted to fix.
             - ✋ **The yellow extra card is supposed to be there.** On shot 13 it is **13a**. It renders as its own shot, then gets cut into the first one when the movie is joined.
             - Each card's preview plays only its own shot. The cut shows in the joined movie.
             - **cut at**: seconds into the line. Empty is auto. A new number only joins the movie again.
+        - **(V.O.)** next to a name is a voiceover: heard, and the people in the picture keep their lips closed.
     - **after:** what happens once the line is spoken (the cup arriving after she orders).
     - **🎛 LoRA for this shot:** any LoRA for this shot only. The next cut starts without it.
 - **H3 prompt** (under each shot): the shot's lines and the Story's warnings (🛑 must fix, ⚠️ should look at). **↻** builds it again so you see what will be sent, **✎ Edit** lets you write it yourself.
@@ -339,12 +342,13 @@ I wasn't quite happy with it and hardly used it. It had issues I wanted to fix.
     - ✅ made, ✏️ changed since it was made, 🔒 locked.
     - ▶ plays a shot. 🎬 plays the whole movie.
     - ↻ makes **that one shot** again with a new seed. Nothing after it is touched, and the old take stays in `takes/`.
-    - 🔒 locks a keeper so nothing remakes it.
+    - 🔓 locks a keeper so nothing remakes it. The button turns 🔒: click it again to unlock.
 - **Changed a shot?** It turns ✏️. Run remakes only the ✏️ shots.
 - **📌 Anchors** keep the room the same across cuts.
     - The first wide shot made in a place becomes its anchor by itself.
     - Better: ▶ a made shot, pause on a frame where the room and everyone in it look right, press **📌 Room anchor**.
 - **✂ Start scene here / End scene here** (same player): the movie cuts into or out of the shot at this frame. Nothing is made again, and **↺ Whole shot** undoes it.
+- **background** (on Make, off by default): each place's own sound runs under all of its shots, so the rain keeps going when somebody talks. **background_volume** -30 is soft, -27 is clearly heard. Animals and voices are skipped.
 - **info** after every shot: **face match** 0.55 and up = same person, under 0.40 = someone else (↻ it).
     - *note:* this scale is higher than the RefMod gate's on purpose. Here every frame is checked against all five cast angles and the best match counts, so the same person scores around 0.8.
 
@@ -364,6 +368,7 @@ I wasn't quite happy with it and hardly used it. It had issues I wanted to fix.
 
         ![Relay VSR](https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/916bd27f-9560-43ab-b820-a27be4180216/original=true/relay.jpeg)
 
+    - **Film Grain 🎞️:** a light grain over the finished picture. **strength** 0.25 is a good everyday setting.
     - **Audio Volume** and **Audio EQ:** leave them off if the sound is fine. Realistically a setting I set once, then leave.
 
         ![Audio](https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/24aeb750-5914-4e37-940a-9b5be674e98b/original=true/audio.jpeg)

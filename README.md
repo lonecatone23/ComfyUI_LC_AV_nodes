@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.30 · **65 nodes**
+* **Version:** 0.7.31 · **65 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -347,7 +347,7 @@ LC Showrunner Library/
 - A shot's 🎛 LoRAs go on a copy of the model for that shot only; the next cut starts from the pipe's model again.
 - Every tile on the Story shows what went into its take: **RefMod ✓ voice ✓ LoRA ✗**. Hover it for names and the reason something was left out.
     - A missing LoRA or picture also pops up before the GPU starts, so you can **Stop** and fix it.
-- **background** (off by default): runs each place's own sound (rain, waves, a room) under all of its shots, recorded lines 🎙 included. It comes from the place's shots without a line, so give each place one. **background_volume**: -30 dB is soft but there, -27 is clearly heard.
+- **background** (off by default): runs each place's own sound (rain, waves, a room) under all of its shots, recorded lines 🎙 included. It comes from the place's shots without a line, so give each place one. Words H3 says around a recorded line stay in. **background_volume**: -30 dB is soft but there, -27 is clearly heard.
 - **fixed_seed**: 0 (default) = a new seed every time. Type a take's seed (it is in **info**) to change one thing and compare.
 - A line longer than **max_shot_seconds** is said over several parts, cut between sentences.
     - A recorded line 🎙 has to fit in one shot. The Story tells you when it won't.

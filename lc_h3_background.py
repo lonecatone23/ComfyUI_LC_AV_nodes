@@ -3,7 +3,7 @@ Background sound for LC H3 Make: H3's own sound of a place, under all of that pl
 
 A 🎙 line is locked into the shot's sound, so there is dead silence behind the voice, and whatever H3 adds jumps in when the
 lips stop. A shot without a line has the place's real sound (H3 makes it with the picture). So, when the movie is joined:
-  1. a shot with a recorded line keeps only that line,
+  1. a shot with a recorded line keeps that line and any other words H3 says in it,
   2. each place's sound is taken from its own quiet shots and runs under all of its shots,
   3. one volume moves all of it, the quiet shots too.
 Nothing is made or changed in the takes: another volume only joins the movie again.
@@ -19,7 +19,7 @@ import numpy as np
 VOLUME_DB = -30.0  # under the voices (user, 2026-12-24, on the finished film with its music)
 PITCHED_DB = 22.0  # a sound this far above the shot's usual ones is not the place (see _calm_parts)
 HUM_KEEP = 0.25  # H3 puts mains hum into rooms; none at all sounds fake (user), so a quarter stays
-VERSION = 3  # another recipe joins the movie again
+VERSION = 4  # another recipe joins the movie again
 _EMPTY = "quiet natural ambience"  # what LC H3 Story writes for a place card without a sound
 _NOT_A_PLACE = re.compile(r"\s*(?:The only voice is the quoted line\.|Nobody speaks\.)\s*$")
 
@@ -83,6 +83,47 @@ def _speech(x: np.ndarray, sr: int) -> float | None:
     """How loud the voice is while it speaks (the pauses left out)."""
     e = _levels(x, sr, 0.02)
     return float(np.sqrt((e[e > e.max() * 0.1] ** 2).mean())) if e.max() > 1e-4 else None
+
+
+def _other_words(x: np.ndarray, sr: int, spans: list) -> list:
+    """[(start, end)] of what is said outside the recorded lines. H3 said "Quiet on set" once more before the line and only
+    the rain was left under the moving lips (user, 2026-12-25). Words are nearly as loud as the line and have a voice's
+    pitch; rain, steps and cups lack one or the other."""
+    from math import gcd
+
+    from scipy import signal
+
+    rate, n, hop = 16000, 640, 320  # 40 ms windows, 20 ms apart
+    g = gcd(rate, int(sr))
+    m = signal.resample_poly(x.mean(axis=0), rate // g, int(sr) // g)
+    if len(m) < n:
+        return []
+    m = signal.sosfilt(signal.butter(4, [150, 3500], "bandpass", fs=rate, output="sos"), m)  # wind and rumble sit lower
+    line = [m[max(0, int(a * rate)):max(0, int(b * rate))] for a, b in spans]
+    line = np.concatenate(line)[None] if line else np.zeros((1, 0))
+    voice = _speech(line, rate) if line.shape[1] >= n else None
+    if not voice:
+        return []
+    win = np.lib.stride_tricks.sliding_window_view(m, n)[::hop]
+    t = np.arange(len(win)) * hop / rate
+    loud = np.sqrt((win ** 2).mean(axis=1)) > voice * 10 ** (-18 / 20)
+    for a, b in spans:
+        loud &= (t < a - 0.04) | (t > b + 0.06)
+    at = np.flatnonzero(loud)
+    if not len(at):
+        return []
+    han = np.hanning(n)
+    power = lambda w: np.fft.irfft(np.abs(np.fft.rfft(w, 2 * n)) ** 2)[..., :n // 2]
+    w = win[at]
+    own, ref = power((w - w.mean(axis=1, keepdims=True)) * han), power(han)
+    same = own / (own[:, :1] + 1e-12) / (ref / ref[0])
+    dip = np.minimum.accumulate(same, axis=1)  # a pitch comes back after a dip, dull noise only fades
+    pitch = ((same > 0.6) & (same - dip > 0.5))[:, rate // 500:rate // 75].any(axis=1)
+    out = []
+    for k in np.split(np.arange(len(at)), np.flatnonzero(np.diff(at) > 10) + 1):  # gaps up to 0.2 s are inside a word
+        if pitch[k].sum() >= 5 and len(k) >= 8:
+            out.append((float(t[at[k[0]]]) - 0.1, float(t[at[k[-1]]]) + 0.14))
+    return out
 
 
 def _hum_down(x: np.ndarray, sr: int) -> np.ndarray:
@@ -263,6 +304,7 @@ class Mixer:
             if m.get("locked_lines") or not _talks(shot(i)):
                 sound[i] = seg._read_audio(seg._seg_path(folder, i, ".mp4"), sr)
             if self.keep.get(i):
+                self.keep[i] = self.keep[i] + _other_words(sound[i], sr, self.keep[i])
                 v = _speech(sound[i], sr)
                 voices += [v] if v else []
             elif i in sound and not m.get("locked_lines") and _steady(sound[i], sr) > 10 ** (-75 / 20) and sound[i].shape[1] >= 2 * sr:
