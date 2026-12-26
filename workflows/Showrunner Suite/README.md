@@ -163,7 +163,7 @@ I wasn't quite happy with it and hardly used it. It had issues I wanted to fix.
 ![RefMod Maker](https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/c9afb0f1-ccf2-48b4-aa69-44af751676ca/original=true/refmod_maker.jpeg)
 
 - Saved in the project: `cast/<Name>` for a character, `outfits` for an outfit. Showrunner's cards list them under **In this project**.
-- **proof_sheet:** every kept angle full size on one captioned sheet, `<name>_proof.jpg`. 💡 The quickest way to see what a RefMod holds before you use it.
+- **proof_sheet:** every kept angle as its own picture (folder `<name>_pictures`) and on one captioned sheet, `<name>_proof.jpg`. 💡 The quickest way to see what a RefMod holds before you use it.
 - **names:** one per picture, in order. Drop a picture at the gate and its name goes with it.
 - **Use Audio File 🔊** on = the voice clip goes in as `<Audio 1>`. Outfits never carry a voice.
 - **short_edge:** leave around 1024. Each picture costs about 1280 tokens in H3.
@@ -304,6 +304,10 @@ I wasn't quite happy with it and hardly used it. It had issues I wanted to fix.
     - **action:** what happens before the line. Short sentences, present tense, one thing each.
     - **speaker** + **line:** one line per shot, the words exactly as they say them.
         - 🎙 (optional): pick a line you recorded in Voice Studio. The words and speaker fill in, the shot fits its length, and H3 acts to your clip.
+        - 👂 **Cut to listener** (on a shot with a recorded line 🎙): the picture cuts to the person listening in the middle of the line, and the voice plays on. Pick **close-up** or **over the shoulder**.
+            - ✋ **The yellow extra card is supposed to be there.** On shot 13 it is **13a**. It renders as its own shot, then gets cut into the first one when the movie is joined.
+            - Each card's preview plays only its own shot. The cut shows in the joined movie.
+            - **cut at**: seconds into the line. Empty is auto. A new number only joins the movie again.
     - **after:** what happens once the line is spoken (the cup arriving after she orders).
     - **🎛 LoRA for this shot:** any LoRA for this shot only. The next cut starts without it.
 - **H3 prompt** (under each shot): the shot's lines and the Story's warnings (🛑 must fix, ⚠️ should look at). **↻** builds it again so you see what will be sent, **✎ Edit** lets you write it yourself.
@@ -340,7 +344,7 @@ I wasn't quite happy with it and hardly used it. It had issues I wanted to fix.
 - **📌 Anchors** keep the room the same across cuts.
     - The first wide shot made in a place becomes its anchor by itself.
     - Better: ▶ a made shot, pause on a frame where the room and everyone in it look right, press **📌 Room anchor**.
-    - **🖼 Start shot N here** (same player): this frame becomes the next shot's start frame.
+- **✂ Start scene here / End scene here** (same player): the movie cuts into or out of the shot at this frame. Nothing is made again, and **↺ Whole shot** undoes it.
 - **info** after every shot: **face match** 0.55 and up = same person, under 0.40 = someone else (↻ it).
     - *note:* this scale is higher than the RefMod gate's on purpose. Here every frame is checked against all five cast angles and the best match counts, so the same person scores around 0.8.
 

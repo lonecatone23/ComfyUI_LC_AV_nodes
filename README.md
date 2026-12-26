@@ -6,7 +6,7 @@ Custom nodes for ComfyUI by lonecatone23.
 * **Image companion:** https://github.com/lonecatone23/ComfyUI_LC123_nodes
 * **CivitAI:** lonecatone23
 * **Support:** https://ko-fi.com/lonecatone
-* **Version:** 0.7.29 · **65 nodes**
+* **Version:** 0.7.30 · **65 nodes**
 
 > Small tools that remove friction: frames, soundtrack, metadata, fewer extra packs.
 
@@ -246,7 +246,7 @@ The MiniMax H3 voice nodes (**LC H3 Voice Design**, **LC H3 Dialogue**) replaced
 
 ## H3 Long Video 🎬
 
-Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the same card that makes 5 s clips. **LC H3 Story 🎬** holds the cast, places and shots. **LC H3 Make 🎥** renders them and joins the movie. Example workflow: `SR Showrunner V5.0.2` in `workflows/Showrunner Suite` (with a guided tour: **Vision Assistant** → **Tour**).
+Minute-long MiniMax H3 videos made in short pieces, one shot at a time, on the same card that makes 5 s clips. **LC H3 Story 🎬** holds the cast, places and shots. **LC H3 Make 🎥** renders them and joins the movie. Example workflow: `SR Showrunner V6.0` in `workflows/Showrunner Suite` (with a guided tour: **Vision Assistant** → **Tour**).
 
 🎬 **Showrunner Suite** (`workflows/Showrunner Suite`): four workflows on one project folder: **SR RefMod Maker** (the cast), **SR Voice Studio** (voices and scenes), **SR Showrunner** (the movie) and **SR Redo** (fixes). **[Suite Guide](docs/showrunner/SUITE_GUIDE.md)**: all four, step by step.
 
@@ -287,19 +287,20 @@ LC Showrunner Library/
 └── Props/
 ```
 - **Place card:** a description, the sound of the room ("rain on the window, cups clinking, footsteps": sounds only, never who speaks) and a picture of it empty. A **360 panorama** lets close-ups face any side of the room: aim them with the 🌐 viewer on the shot.
-- **Shot card:** framing, who it's on (everyone, one person, or **nobody** for an empty shot), camera move, cut or keep rolling, the action, who speaks and the line.
+- **Shot card:** framing, who's in it (check the names and pick each outfit right next to them, nobody checked = an empty shot), camera move, cut or keep rolling, the action, who speaks and the line.
     - 🎞 **keep rolling** carries straight on from the shot before and **locks** its framing, place, 🌐 angle, outfits and start frame (🔒). People can still walk in, and they get their face pictures.
     - 🎛 **LoRA for this shot**: any LoRA for that shot only, on top of the pipe's LoRAs, picked like the LC LoRA Loader (folder picker, strength, ℹ trigger words). Keep rolling uses its cut's LoRAs.
     - **seconds**: **auto** fits the beats and the line, or type your own. The number you type wins.
     - **Name (V.O.)** in the speaker list is a voiceover: heard off screen, lips stay closed.
     - 💡 One line over a cut: end it with `...` on this shot and start the next shot's line with `...`. The next shot picks the line up straight away.
     - 👂 **Cut to listener** (on a shot with a recorded line 🎙): the picture cuts to the person listening in the middle of the line, and the voice plays on. Pick **close-up** or **over the shoulder** and their shot is added right after.
+        - ✋ **The yellow extra card is supposed to be there** (13a, on shot 13). It renders as its own shot, then gets cut into the first one when the movie is joined. Each card's preview plays only its own shot.
     - 🖼 **start** / 🏁 **end** pin the first or last frame. H3 copies a pinned frame exactly, so make it sharp.
     - 📐 draws boxes: who stands where. **✨** on the 🖼 start slot turns them into a start frame.
     - Count props once ("each holds one cup") or extras show up.
 - **✨ Write the story** turns a short pitch into cards with a local LLM, once. After that it's plain text you edit.
     - **🔞 NSFW** (off by default): lets the writer write adult scenes, the same rule as LC Vision's NSFW style tag.
-- **The board** under the shots: a tile per shot. ✅ made, ✏️ changed since it was made, ⚠ join broken (a keep-rolling shot whose shot before was remade), 🔒 locked. ▶ plays it, 🩹 repairs it (a new take that keeps its last moment, so the shot after it still joins), ↻ makes that one shot again and stops, 📌 on a paused frame sets that place's room anchor, 🖼 on a paused frame starts the next shot from it.
+- **The board** under the shots: a tile per shot. ✅ made, ✏️ changed since it was made, ⚠ join broken (a keep-rolling shot whose shot before was remade), 🔒 locked. ▶ plays it, 🩹 repairs it (a new take that keeps its last moment, so the shot after it still joins), ↻ makes that one shot again and stops, 📌 on a paused frame sets that place's room anchor, ✂ **Start scene here** / **End scene here** set where the movie cuts into and out of the shot (nothing is made again).
 - **▾** folds a shot to one line. The project bar stays pinned at the top.
 - **max_shot_seconds**: the longest shot this machine renders in one go (20 default, up to 60). A longer shot is made in parts, each carrying on from the one before.
     - 💡 One long take has no seams, so the face has fewer chances to drift. A 5090 makes 46 s in one go. Out of memory? Lower it or the size.
@@ -310,7 +311,7 @@ LC Showrunner Library/
     - **Include the renders** is on: every take plus the movie. Untick it for a much smaller zip.
     - A name that's taken: import it under a new name, or replace it (the old folder moves to `output/LC_H3/_replaced`, nothing is deleted). A different picture with the same name is kept, the imported one gets `_imported` added.
 - The 🌐 shot angle is also the background of the 📐 boxes, so you place people on the view the shot will use.
-- **🌐 360 from card** (under a place's room picture): LC Vision reads the room picture and writes the whole place out, then ✨ draws the 360 from that. Needs LC Vision.
+- **🌐 360 from card** (under a place's room picture): LC Vision reads the room picture and writes the **360 prompt** on the card, then ✨ draws the 360 from it. **✎ Edit** it and press ✨ on the 360 to draw it again. Needs LC Vision.
 - Everything saves to `output/LC_H3/<project>/` (story.json, plan.json, the takes and the movie).
 - 💾 Save copies every picture, voice and 🎴 RefMod the cards use into the project folder (`cast/<Name>/`, `outfits/`, `places/<Name>/`, `props/`, `shots/`). The project only reads its own copies, so deleting or overwriting a file in the Library or models/refmods never changes a movie.
     - ⚠️ When an original is overwritten (RefMod Maker does that by default), the board says so and names the shots that use it. **Keep mine** or **Use the new one**: the new one turns those shots ✏️, and you decide what gets made again.

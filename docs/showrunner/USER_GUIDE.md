@@ -175,7 +175,7 @@ Everything you write lives on one big node: **LC H3 Story**. It has five lists (
     - **name**: simple, like a label in a store: "red cocktail dress", "gym clothes". With a picture, it's all H3 reads about the outfit.
     - **who wears it**: the person.
     - **description**: head to toe, a color with a shade for every item. Only the picture is made from it.
-- **To change clothes:** pick the outfit on a shot (👗 dropdown), or name it in the action ("Nova comes back in the red dress"). They stay in it from that shot on.
+- **To change clothes:** pick the outfit next to their name on a shot, or name it in the action ("Nova comes back in the red dress"). They stay in it from that shot on.
 
 ---
 
@@ -193,6 +193,7 @@ Everything you write lives on one big node: **LC H3 Story**. It has five lists (
     - **Set it once:** turn the small viewer until it shows what your wide shot shows (**📷 the wide shot faces**). That's "front".
     - Close-ups get their angle automatically: across a table they get the reverse angle, so the two people have opposite sides of the room behind them.
     - Want a different angle? Press **🌐 angle** on the shot and drag the view. Yours always wins.
+- **▶ 360 prompt**: the exact words the 360 is drawn from. **🌐 360 from card** writes them from the room picture. Something wrong (an extra object, day instead of night)? **✎ Edit**, **Use this text**, then **✨** on the 360. **↶ Back to automatic** drops your text.
 - **📌 anchors**: frames that keep this room the same across cuts (section 12).
 
 ### Props: one card per object that matters
@@ -213,11 +214,11 @@ Top to bottom is the movie. One card per shot.
 **The top row**
 - **framing**: wide shot, side view, two-shot, medium shot, close-up, extreme close-up, over the shoulder, from behind, custom.
     - 💡 A face in a wide shot is tiny and can garble. When a face or a line matters, go medium or closer.
-- **who it's on**: everyone, one person, or **nobody**.
+- **who's in it**: check the names, and pick each person's outfit right next to theirs. Only the people checked are sent.
 
-![An empty shot: nobody](images/24_shot_nobody.jpg)
+![An empty shot: nobody checked](images/24_shot_nobody.jpg)
 
-- **nobody** is an empty shot, the place alone (a ship coming out of hyperspace, an empty street). No faces are sent, and only a voiceover can speak.
+- **Nobody checked** is an empty shot, the place alone (a ship coming out of hyperspace, an empty street). No faces are sent, and only a voiceover can speak.
 - **move**: still, slow push-in, slow pull back, pan, tracking, orbit, handheld. Still is the safest.
 - **✂ cut / 🎞 keep rolling** (from shot 2 on): see below.
 - **where**: the place. "same place" = the shot before's.
@@ -226,7 +227,8 @@ Top to bottom is the movie. One card per shot.
 
 **The rest of the card**
 - **action**: what happens before the line. Short sentences, present tense.
-- **speaker** + **line**: who talks, and the words exactly as they say them. One line per shot. **(V.O.)** speakers are a voiceover: heard, lips closed.
+- **speaker** + **line**: who talks, and the words exactly as they say them. One line per shot. **(V.O.)** speakers are a voiceover: heard, lips closed. The people in the picture listen, lips closed too (added for you).
+    - 💡 Someone off screen has only a line, so H3 makes up the voice. For the same voice as the rest of the film, add a recorded line 🎙. It works on keep rolling shots too.
 - **after**: what happens after the line (optional).
 - **🖼 start / 🏁 end**: the first or last frame of the shot (section 9).
 - **📐**: boxes for who stands where (section 9).
@@ -262,11 +264,16 @@ Top to bottom is the movie. One card per shot.
 
 ### 👂 Cut to the listener
 
+![An extra shot that shows the listener](images/36_listener.jpg)
+
 - Someone talks, the picture cuts to the person hearing it, and the voice never stops. It's how every movie shoots a conversation.
 - It's the 👂 menu next to a **recorded line** 🎙, when the speaker is on camera and there's someone else in the cast.
     - **close-up**: the listener alone.
     - **over the shoulder**: the listener, past the speaker's shoulder.
-- Their shot lands right after the speaker's. The line, the place and the length come from that shot, so there's nothing to type twice.
+- Their shot lands right after the speaker's as **13a** (when the speaker's is 13), so the shots after it keep their numbers. The line, the place and the length come from that shot, so there's nothing to type twice.
+- ✋ **The yellow extra card is supposed to be there.** 13 and 13a each render as a full shot. 13a gets cut into 13 when the movie is joined.
+    - Each card's preview plays only its own shot. The cut shows in the joined movie.
+- The next shot can **keep rolling** from 13a: the listener carries straight on and answers in the same take.
 - **cut at**: seconds into the line. Empty is auto, a little before the middle. A new number only joins the movie again.
 - **left / right** (over the shoulder): which side the speaker is on. If their shot is already made, the Story reads it from there. Check it, or two people trade chairs at the cut.
 - The two cards move and delete together.
@@ -352,7 +359,7 @@ The first frame of each shot, built from your cards, so every shot starts with t
 - **▶** plays the shot (its own part, without the bit it carries over from the shot before).
 - **↻** makes **that one shot** again with a new seed, then stops. Nothing after it is touched, and the old take is kept in `takes/`.
     - 💡 A keep rolling shot right after it won't join smoothly until you ↻ it too.
-- **🔒** locks a keeper so nothing remakes it.
+- **🔓** locks a keeper so nothing remakes it. The button turns 🔒: click it again to unlock.
 - **🎬 movie** plays the whole movie. **⟳** looks for new takes.
 
 ---
@@ -361,13 +368,18 @@ The first frame of each shot, built from your cards, so every shot starts with t
 
 ![The shot player](images/15_player.jpg)
 
-Play a shot (▶) and pause on a frame. Two buttons at the top:
+Play a shot (▶) and pause on a frame. The buttons at the top:
 
 - **📌 Room anchor**: this frame is shown to H3 as the room for later cuts in this place (who sits where, the furniture, the windows). It never starts a shot.
     - The button turns green and says which anchor it added. Add a few if you like.
     - Without anchors, H3 rebuilds the room on every cut: a new counter, a moved table, swapped seats.
     - Automatic too: the first wide shot made in a place becomes its anchor until you add your own.
-- **🖼 Start shot N here**: this frame becomes the **next** shot's first frame, so the next shot opens exactly on it. A keep rolling next shot becomes a cut.
+- **✂ Start scene here**: the movie cuts into the shot at this frame. Great for a slow start.
+- **✂ End scene here**: the movie cuts away after this frame. Great for a stray sound or a frozen ending.
+    - Nothing is made again. The movie is joined again when you close the player, and the take keeps every frame.
+    - **↺ Whole shot** undoes it. Drag past the cut to see the rest and move it.
+    - The cut belongs to the take: a new take starts whole, and an older take you put back has its cut again.
+    - Cuts only: where a shot keeps rolling into the next one, that side can't be cut. A 👂 card sets its own second.
 - 💡 Cutting back to a camera you already showed (same place, framing and person) opens on that shot's first frame by itself.
 
 ---

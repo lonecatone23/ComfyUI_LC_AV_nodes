@@ -1472,7 +1472,7 @@
         "tooltip": "Um nome de projeto do Showrunner: salva na pasta desse projeto (output/LC_H3/<project>/<subfolder>) em vez de models/refmods. Os cards dele listam em In this project. Vazio = models/refmods."
       },
       "proof_sheet": {
-        "tooltip": "Também salva todos os ângulos em tamanho cheio numa folha com legendas, <name>_proof.jpg ao lado do RefMod, para conferir antes de usar. Só quando save está ligado."
+        "tooltip": "Também salva cada ângulo como uma imagem própria (pasta <name>_pictures) e todos numa folha com legendas, <name>_proof.jpg ao lado do RefMod, para conferir antes de usar. Só quando save está ligado."
       }
     },
     "outputs": {

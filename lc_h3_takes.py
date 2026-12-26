@@ -374,7 +374,86 @@ def use_take(folder: str, shot_id: str, part: int, no: int) -> int:
     raise ValueError("Could not find that shot in the saved plan. 💾 Save and try again.")
 
 
-def _joined_now(folder: str, plan: dict) -> dict:
+# ------------------------------------------------------------------ ✂ start scene here / end scene here
+# trims.json: {take id: [first frame used, frame it stops before]}. The take's own files are never touched: another take
+# starts whole, and an older one put back has its cuts again.
+JOINED_WITH = {}  # {folder: the cuts the movie was just joined with}
+
+
+def _take_key(folder: str, k: int) -> str:
+    m = live_meta(folder, k)
+    return str(m.get("take_id") or os.path.getsize(_seg()._seg_path(folder, k, ".mp4")))
+
+
+def trims(folder: str, count: int) -> dict:
+    """{segment: (first, end)} of the takes in use, in frames of the part the movie uses."""
+    saved = _read(os.path.join(_seg().work_dir(folder), "trims.json"))
+    out = {}
+    for k in range(1, count + 1) if saved else ():
+        v = saved.get(_take_key(folder, k)) if _seg()._is_done(folder, k) else None
+        if v:
+            out[k] = (int(v[0]), int(v[1]))
+    return out
+
+
+def trim_blocks(folder: str, shots: list, k: int) -> tuple:
+    """(why this shot can't start later, why it can't end sooner), "" = it can. Only a real cut can move: a keep-rolling
+    shot and the one before it are blended over the same moments, and the 👂 card has its own second to cut at."""
+    def rolls(i):
+        return (live_meta(folder, i).get("mode") or shots[i - 1].get("mode")) == "CONTINUE"
+
+    if shots[k - 1].get("listen"):
+        return ("The 👂 card sets where this shot starts.", "This shot ends when the line is over.")
+    first = "This shot keeps rolling from the one before, so its start can't be cut." if k > 1 and rolls(k) else ""
+    last = ""
+    if k < len(shots):
+        if shots[k].get("listen"):
+            last = "The 👂 card after this shot sets where it ends."
+        elif rolls(k + 1):
+            last = "The next shot keeps rolling from this one, so its end can't be cut."
+    return first, last
+
+
+def set_trim(folder: str, k: int, first=None, end=None, whole: bool = False) -> dict:
+    """One of the two cuts of the take in use (or both gone: whole). Returns {first, end, frames, note}."""
+    shots = _shots(folder)
+    if not 1 <= k <= len(shots) or not _seg()._is_done(folder, k):
+        raise ValueError("This shot isn't made yet.")
+    meta = live_meta(folder, k)
+    n = int(meta.get("part_frames") or meta.get("frames") or 0)
+    a, b = trims(folder, len(shots)).get(k, (0, n))
+    no_first, no_end = trim_blocks(folder, shots, k)
+    if whole:
+        a, b = 0, n
+    if first is not None:
+        if no_first:
+            raise ValueError(no_first)
+        a = max(0, int(first))
+    if end is not None:
+        if no_end:
+            raise ValueError(no_end)
+        b = min(n, int(end))
+    if b - a < 12:
+        raise ValueError("That leaves less than half a second of this shot.")
+    path = os.path.join(_seg().work_dir(folder), "trims.json")
+    saved = _read(path)
+    key = _take_key(folder, k)
+    if (a, b) == (0, n):
+        saved.pop(key, None)
+    else:
+        saved[key] = [a, b]
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(saved, f)
+    os.replace(path + ".tmp", path)
+    note, lead = "", int(meta.get("decoded_frames") or n) - n
+    for s, e in _background.line_spans(folder, meta):
+        s, e = s * _seg().FPS - lead, e * _seg().FPS - lead
+        if (a and s < a) or (b < n and e > b):
+            note = "Part of the spoken line is cut off."
+    return {"first": a, "end": b, "frames": n, "note": note}
+
+
+def _joined_now(folder: str, plan: dict, cut: dict | None = None) -> dict:
     """What the finished movie would be made of: the take of every shot in order."""
     seg = _seg()
     out = []
@@ -388,6 +467,9 @@ def _joined_now(folder: str, plan: dict) -> dict:
     cuts = [[k, s["listen"]["cut"]] for k, s in enumerate(plan.get("shots") or [], start=1) if isinstance(s.get("listen"), dict)]
     if cuts:  # 👂 another second to cut at joins the movie again
         now["listen"] = cuts
+    cut = trims(folder, len(out)) if cut is None else cut
+    if cut:
+        now["trims"] = [[k, *v] for k, v in sorted(cut.items())]
     return now
 
 
@@ -395,7 +477,7 @@ def note_joined(folder: str, plan: dict) -> None:
     """Called when the finished movie was written, so a later Run knows if it still matches the board."""
     try:
         with open(os.path.join(_seg().work_dir(folder), "joined.json"), "w", encoding="utf-8") as f:
-            json.dump(_joined_now(folder, plan), f)
+            json.dump(_joined_now(folder, plan, JOINED_WITH.pop(os.path.realpath(folder), None)), f)
     except OSError as exc:
         print(f"[LC H3] joined.json not written: {exc}")
 

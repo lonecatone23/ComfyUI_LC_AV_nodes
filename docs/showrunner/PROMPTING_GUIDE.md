@@ -22,7 +22,7 @@ You never write a prompt by hand. The Story builds each shot's lines (open a sho
 
 - **The cast line:** each person in the shot, who they are, their look, and "wearing <outfit>". Plus the movie's look. (An empty shot gets "No people are in this shot" instead.)
 - **Place:** the place card's description.
-- **Camera:** the framing, who it's on, the move, and what is behind them.
+- **Camera:** the framing, who's in it, the move, and what is behind them.
 - **Timed beats:** the action, the line and the after, each at its moment ("At 0.60 seconds, Nova says: "..."").
 - **Sound:** the place's sound, plus "The only voice is the quoted line" or "Nobody speaks."
 - With it go the pictures the shot needs: faces (and voices), the outfit each person wears now, the props it names, the room or 360 angle, and the start frame.
@@ -91,7 +91,7 @@ You never write a prompt by hand. The Story builds each shot's lines (open a sho
 
 ### How it plays
 - Everyone starts in their cast card's 👗 outfit.
-- To change: pick another on a shot with the **👗** dropdown, or name it in the action ("Nova comes back to the table in the red dress"). They stay in it from that shot on.
+- To change: pick another next to their name on a shot, or name it in the action ("Nova comes back to the table in the red dress"). They stay in it from that shot on.
 - A close-up only gets its own person's pictures, outfit included, so one person's outfit never lands on the person across the table.
 - ⚠️ **Mismatched reference:** a cut back to an earlier camera opens on that shot's first frame. If that frame shows other clothes, the Story warns you. Pin a start frame, or give the scene its own place card.
 
@@ -129,11 +129,12 @@ You never write a prompt by hand. The Story builds each shot's lines (open a sho
 - **medium shot:** one person, waist up. **close-up:** face and shoulders. **extreme close-up:** the face.
 - **over the shoulder**, **from behind**, **custom** (you write the camera in the action).
 
-### Who it's on
-- **everyone:** everyone the action names (or the whole cast when it names nobody but clearly has people).
-- **one person:** a close-up or medium shot is that person alone. Only their pictures are sent.
-- **nobody:** an empty shot. The place alone: a ship in space, an empty street, a door closing. No faces are sent.
-    - 🛑 A "nobody" shot can only speak as a voiceover (pick the speaker's **(V.O.)**).
+### Who's in it
+- **Check the names.** Only the people checked are sent: face, outfit and voice.
+- **Outfit:** pick it right next to each name. They stay in it from that shot on.
+- **Over the shoulder:** check two, then pick who **faces the camera**.
+- **Nobody checked:** an empty shot. The place alone: a ship in space, an empty street, a door closing.
+    - 🛑 An empty shot can only speak as a voiceover (pick the speaker's **(V.O.)**).
     - ⚠️ Don't name a cast member in its action: H3 may put them in.
 
 ### 🛑 Don't name the other person in a close-up
@@ -149,7 +150,7 @@ You never write a prompt by hand. The Story builds each shot's lines (open a sho
 - **Keep rolling** for the same camera a moment later. It carries on from the last 1.6 s of the shot before, so the join is seamless.
     - 🔒 The card locks the framing, place, angle, outfits and start frame to the shot it rolls from. H3 can't carry on into a new framing: asked to, it cuts by itself to a room it invents.
     - ✋ **Carry the motion on.** Open the action with whatever is happening at the end of the shot before: "She continues to drink her wine." Anything that contradicts it moves the camera right at the join and warps the seam.
-    - **People can walk in.** Change **who it's on** or name them in the action: they get their face and outfit pictures.
+    - **People can walk in.** Check their name: they get their face and outfit pictures.
     - 💡 To get closer without a cut, keep rolling with **slow push-in**.
 
 ---
@@ -223,7 +224,6 @@ You never write a prompt by hand. The Story builds each shot's lines (open a sho
 - ✋ **It has to be the same room as the shot's place.** A start frame of a different café opened the shot, then H3 cut to the place card's café a second later. Using a new room? Make it its own place card.
 - ✋ **The start frame is the action's first moment.** Nova seated in the frame + "Nova comes back and sits down" = a second Nova walking in.
 - The people in it must look like the cast cards. A stranger in the start frame stays a stranger.
-- **🖼 Start shot N here** (in the shot player): any frame of a made shot becomes the next shot's start frame.
 - Start frames are for cuts: a keep rolling shot carries on from the shot before.
 
 ### Anchors
@@ -247,7 +247,7 @@ You never write a prompt by hand. The Story builds each shot's lines (open a sho
 - **Faces change when people walk into a keep rolling shot:** fixed in LC AV 0.5.17. ↻ the shot.
 - **A close-up turns into the other person halfway:** the action names them. Write "across the table" instead.
 - **A second copy of someone walks in:** the start frame already shows them where the action has them arriving.
-- **Two copies of a person in a close-up:** "who it's on" is "everyone". Set it to one person.
+- **Two copies of a person in a close-up:** check that one person only.
 - **People come out undressed:** body words in the look, or an outfit with no real name.
 - **Clothes change color between shots:** an item without a color, or a plain one. Give every item a color with a shade.
 - **Someone's clothes change every shot:** no 👗 outfit picture.

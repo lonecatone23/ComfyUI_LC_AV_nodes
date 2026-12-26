@@ -7,7 +7,8 @@
  */
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { withQueueLock, submitChecked, makesShots, waitForJob, runningIds, everyNode } from "./lc_h3_queue.js";
+import { withQueueLock, submitChecked, makesShots, waitForJob, runningIds, everyNode, queuedRedos } from "./lc_h3_queue.js";
+import { makingNow, setMaking } from "./lc_h3_making.js";
 
 const NODE = "LCH3Story";
 const MIN_W = 620;
@@ -39,8 +40,19 @@ const CSS = `
 .lcst input:focus,.lcst select:focus,.lcst textarea:focus{outline:none;border-color:#2a8ab5;box-shadow:0 0 0 1px #1a5a7a}
 .lcst textarea{resize:vertical;width:100%}
 .lcst-row{display:flex;gap:4px;align-items:center}
+.lcst-whos{flex-wrap:wrap}
+.lcst-who{display:inline-flex;align-items:center;gap:4px;border:1px solid #2a2a2a;border-radius:5px;padding:2px 6px;background:#0c0c0c;color:#888}
+.lcst-who.on{border-color:#2a7aa0;background:#0d2230;color:#fff}
+.lcst-who label{display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap}
+.lcst-who input{margin:0;accent-color:#2a8ab5}
+.lcst-who select{max-width:150px;padding:2px 4px}
 .lcst-col{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
 .lcst-card{border:1px solid #232323;border-left:3px solid #1a5a7a;border-radius:6px;padding:7px;display:flex;flex-direction:column;gap:5px;background:#151515}
+.lcst-card.lcst-ear{border-color:#6b5316;border-left-color:#eb4;margin-left:16px}
+.lcst-card.lcst-ear>.lcst-row>.lcst-n:first-child,.lcst-tile.ear .th b{background:#eb4;color:#111}
+.lcst-earband{background:#3a2d0a;color:#fd8;border-radius:4px;padding:3px 7px;font-weight:700}
+.lcst-card.lcst-new{animation:lcst-pulse 1s ease-in-out 5}
+@keyframes lcst-pulse{50%{border-color:#eb4;box-shadow:0 0 0 3px #eb4}}
 .lcst-pc{flex-direction:row;align-items:flex-start;gap:6px}
 .lcst-n{font-weight:700;color:#6cc4e6;white-space:nowrap}
 .lcst-card>.lcst-row>.lcst-n:first-child{background:#1a5a7a;color:#fff;border-radius:10px;min-width:22px;text-align:center;padding:1px 6px}
@@ -384,7 +396,7 @@ function openLinePicker(node, d, i, save) {
       player?.pause();
       close();
       save(true);
-      status(node, `🎙 Shot ${i + 1}: ${r.slot.seconds} s recorded line.` + (r.text && String(shot.line).trim() !== r.text.trim()
+      status(node, `🎙 Shot ${shotNo(d, i)}: ${r.slot.seconds} s recorded line.` + (r.text && String(shot.line).trim() !== r.text.trim()
         ? " The line box differs from the clip's transcript: keep the words the clip says." : ""));
     } catch (e) {
       list.innerHTML = `<span class="lcst-stop">${esc(e.message)}</span>`;
@@ -399,12 +411,15 @@ function openLinePicker(node, d, i, save) {
       list.innerHTML = "";
       for (const f of j.files || []) {
         if (want && !`${f.path} ${f.speaker} ${f.text}`.toLowerCase().includes(want)) continue;
+        const on = d.shots.map((s, k) => ([f.name, ...(f.copies || [])].includes(s.line_audio?.filename) && !s.listen ? shotNo(d, k) : 0)).filter(Boolean); // the shots that say it
         const row = document.createElement("div");
         row.style.cssText = "display:flex;gap:8px;align-items:center;padding:4px 6px;border:1px solid #333;border-radius:4px;cursor:pointer";
         row.title = `${f.path}\nClick to use it`;
         row.innerHTML = `<button class="lcst-b" data-play title="Listen">▶</button>
-          <span style="color:#eb4;min-width:180px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.mine ? "📁 " : ""}${esc(f.name)}</span>
-          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.speaker ? `<b>${esc(f.speaker)}:</b> ` : ""}${esc(f.text || "(no transcript)")}</span>`;
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.speaker ? `<b style="color:#eb4">${esc(f.speaker)}:</b> ` : ""}${esc(f.text || "(no transcript)")}</span>
+          ${f.seconds ? `<span class="lcst-tip">${Number(f.seconds).toFixed(1)} s</span>` : ""}
+          ${on.length ? `<span style="color:#6cc4e6;white-space:nowrap">🎬 ${on.join(", ")}</span>` : ""}
+          <span class="lcst-tip" style="max-width:${f.text ? 170 : 260}px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.mine ? "📁 " : ""}${esc(f.name)}</span>`;
         row.onmouseenter = () => (row.style.borderColor = "#eb4");
         row.onmouseleave = () => (row.style.borderColor = "#333");
         row.querySelector("[data-play]").onclick = (e) => {
@@ -670,7 +685,10 @@ function robeOf(d) {
   for (const c of d.cast || []) {
     const nm = String(c.name || "").trim();
     if (!nm) continue;
-    out[nm] = c.outfit_picture?.filename || c.outfit_refmod ? [{ id: `${c.id}_dress`, label: "outfit 1", card: null, pic: c.outfit_picture?.filename ? c.outfit_picture : null }] : [];
+    // the cast card's own clothes, by the name in its 👗 box; a 🎴 RefMod that has clothes typed there wears those
+    const said = String(c.outfit_notes || "").split(/[,;.]/)[0].trim().replace(/^(wearing |dressed in |in )?(a |an |the )?/i, "");
+    const own = c.outfit_picture?.filename || c.outfit_refmod;
+    out[nm] = own || (c.refmod && said) ? [{ id: `${c.id}_${own ? "dress" : "rmdress"}`, label: said || "outfit 1", card: null, pic: c.outfit_picture?.filename ? c.outfit_picture : null }] : [];
   }
   for (const o of d.outfits || []) {
     const who = String(o.who || "").trim();
@@ -967,11 +985,105 @@ function blockingEditor(node, d, i, box, onChange) {
 /** A keep-rolling shot's source: [the cut that started the run, its number], or null for a cut. Keep rolling carries
  * the framing, subject, place, 🌐 angle and clothes straight on from it, with no start frame or blocking of its own
  * (the server's inherit_rolls does the same), so those controls are greyed out on the card. */
-function rollSrc(d, i) {
+function rollSrc(d, i) {  // the number is the one on screen
   if (!i || d.shots[i]?.join !== "roll") return null;
   let k = i;
   while (k > 0 && d.shots[k]?.join === "roll") k--;
-  return [d.shots[k], k + 1];
+  return [d.shots[k], shotNo(d, k)];
+}
+
+/** The number a shot goes by on screen: a 👂 listener's shot is 13a, so the shots after it keep their numbers. Inside
+ * (queue, takes, server) a shot stays its place in the list. The server's shot_label does the same. */
+function shotNo(d, i) {
+  let n = 0;
+  for (let k = 0; k <= i; k++) if (!d.shots[k]?.listen || !k) n++;
+  return i && d.shots[i]?.listen ? `${n}a` : `${n}`;
+}
+
+const inText = (word, text) => new RegExp(`(^|[^\\p{L}\\p{N}_])${String(word).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "iu").test(text);
+
+/** Who is in shot i: the names checked on its card. A card from before the checks shows who it sends today, and keeps
+ * working that way until a check changes (the server's checked_people reads the same field). */
+function peopleOf(d, i, names) {
+  const s = d.shots[i];
+  if (Array.isArray(s.people) && !s.listen) {
+    const here = names.filter((n) => s.people.includes(n));
+    if (here.length || !s.people.length) return here;
+  }
+  if (s.subject === "nobody") return [];
+  const framing = (rollSrc(d, i)?.[0] || s).framing || "wide shot";
+  const talks = s.listen ? String(heardFrom(d, i)?.speaker || "") : s.speaker || "";
+  if (names.includes(s.subject)) {
+    if (s.listen) return names.filter((n) => n === s.subject || (framing === "over the shoulder" && n === talks));
+    if (TIGHT_FRAMINGS.includes(framing) && framing !== "over the shoulder") return [s.subject];
+  }
+  const text = `${s.action || ""} ${talks.endsWith(" (V.O.)") ? "" : talks} ${s.after || ""}`;
+  const here = names.filter((n) => n === s.subject || inText(n, text));
+  if (framing === "over the shoulder" && here.length === 1) {
+    const other = names.find((n) => n !== here[0]);
+    if (other) here.push(other);
+  }
+  return here.length ? here : names;
+}
+
+/** A cast card got a new name: the shots follow it. */
+function renamePerson(d, was, now) {
+  if (!was || !now || was === now || d.cast.some((c) => String(c.name || "").trim() === was)) return;
+  for (const s of d.shots) {
+    if (Array.isArray(s.people)) s.people = s.people.map((n) => (n === was ? now : n));
+    if (s.subject === was) s.subject = now;
+    if (s.speaker === was || s.speaker === `${was} (V.O.)`) s.speaker = now + s.speaker.slice(was.length);
+    if (s.outfit?.[was]) {
+      s.outfit = { ...s.outfit, [now]: s.outfit[was] };
+      delete s.outfit[was];
+    }
+  }
+  for (const o of d.outfits) if (String(o.who || "").trim() === was) o.who = now;
+}
+
+/** The subject the checks add up to (the server's with_people does the same). */
+function syncSubject(s, names) {
+  if (!Array.isArray(s.people) || s.listen) return;
+  const here = names.filter((n) => s.people.includes(n));
+  if (!here.length) {
+    if (!s.people.length) s.subject = "nobody";
+  } else if (here.length === 1) s.subject = here[0];
+  else if (s.framing === "over the shoulder") {
+    const text = `${s.action || ""} ${s.after || ""}`;
+    if (!here.includes(s.subject)) s.subject = here.includes(s.speaker) ? s.speaker : here.find((n) => inText(n, text)) || here[0];
+  } else s.subject = "everyone";
+}
+
+/** What someone wears in shot i when its card picks nothing: the cast card's outfit, then what the shots picked or named. */
+function wornBefore(d, i, nm, items) {
+  let now = items[0] && !items[0].card ? items[0] : null;
+  for (let k = 0; k <= i; k++) {
+    const s = d.shots[k], text = `${s.action || ""} ${s.after || ""}`;
+    for (const x of items) {
+      const own = x.card && String(x.card.name || "").trim();
+      if ((own && inText(own, text)) || (inText(x.label, text) && inText(nm, text))) now = x;
+    }
+    if (!rollSrc(d, k) && k < i) now = items.find((x) => x.id === s.outfit?.[nm]) || now;
+  }
+  return now;
+}
+
+/** Who is in the shot: a check by the name, and what they wear right next to it. */
+function peopleRow(d, i, names, rs) {
+  if (!names.length) return "";
+  const s = d.shots[i], here = peopleOf(d, i, names), robe = robeOf(d), lk = rs ? " disabled" : "";
+  const chips = names.map((nm) => {
+    const on = here.includes(nm), items = robe[nm] || [], now = wornBefore(d, i, nm, items);
+    const pick = on || (!rs && s.outfit?.[nm]);
+    return `<span class="lcst-who${on ? " on" : ""}">
+      <label title="${s.listen ? "A listener's shot: pick who listens in the list above" : `Check who is in the shot. Only the people checked are sent to H3: their face, outfit and voice.`}"><input type="checkbox" data-who="${i}|${esc(nm)}"${on ? " checked" : ""}${s.listen ? " disabled" : ""}> <span>${esc(nm)}</span></label>
+      ${pick ? (items.length ? `<select data-so="${i}|${esc(nm)}"${lk} title="What ${esc(nm)} wears from this shot on. Add more under 👗 Outfits.">
+        ${now ? "" : `<option value="">👗 no outfit yet</option>`}${items.map((x) => `<option value="${esc(x.id)}"${x.id === ((!rs && s.outfit?.[nm]) || now?.id) ? " selected" : ""}>👗 ${esc(x.label)}${x.card ? "" : " · cast card"}${x.pic || !x.card || x.card.refmod ? "" : " (no picture)"}</option>`).join("")}</select>`
+        : `<span class="lcst-tip" title="Add a 👗 outfit picture on the cast card, or a card under 👗 Outfits.">👗 none</span>`) : ""}</span>`;
+  }).join("");
+  const front = !rs && !s.listen && s.framing === "over the shoulder" && here.length > 1
+    ? `<span class="lcst-tip">faces the camera</span><select data-s="${i}" data-f="subject" title="Over the shoulder: whose face we see. The other one is seen from behind.">${opts(here, here.includes(s.subject) ? s.subject : here[0])}</select>` : "";
+  return `<div class="lcst-row lcst-whos">${chips}${front}${here.length ? "" : `<span class="lcst-tip" title="No people in it, the place alone. Only a voiceover can speak.">nobody checked = an empty shot</span>`}</div>`;
 }
 
 /** 👂 The shot whose recorded line this listener's card hears (the one right before it), or null. */
@@ -1175,7 +1287,7 @@ function paintPreview(node) {
     const sec = node.__lcst.wrap.querySelector(`[data-s="${i}"][data-f="seconds"]`);
     if (sec) sec.placeholder = `auto ${s.seconds.toFixed(1)} s`;
     const w = node.__lcst.wrap.querySelector(`[data-warn="${i}"]`);
-    if (w) w.innerHTML = (s.pictures ? `<div class="lcst-tip" title="Reference pictures this shot sends to H3: people, outfits, the place, props. H3 is built for 9 at most, and fewer hold better." style="cursor:help">🖼 ${s.pictures} / ${s.pictures_max}</div>` : "") + (s.warnings || []).map((x) => `<div class="${x.startsWith("🛑") ? "lcst-stop" : "lcst-warn"}">${esc(x)}</div>`).join("");
+    if (w) w.innerHTML = (s.pictures ? `<div class="lcst-tip" title="Reference pictures this shot sends to H3: people, outfits, the place, props. H3 is built for 9 at most, and fewer hold better." style="cursor:help">🖼 ${s.pictures} / ${s.pictures_max}${s.pictures_left_out ? ` <span title="RefMod angles left out so the shot fits H3's limit of 9. Faces, outfits, props and the place always stay.">✂ ${s.pictures_left_out}</span>` : ""}</div>` : "") + (s.warnings || []).map((x) => `<div class="${x.startsWith("🛑") ? "lcst-stop" : "lcst-warn"}">${esc(x)}</div>`).join("");
     const pv = node.__lcst.wrap.querySelector(`[data-pv="${i}"]`);
     if (pv && !node.__lcstEditing?.has(getData(node).shots[i]?.id)) paintPrompt(node, pv, s, i);
   }
@@ -1239,6 +1351,7 @@ async function refreshBoard(node) {
     }).then((r) => r.json());
     if (j.error) throw new Error(j.error);
     node.__lcst.board = j;
+    if (j.making && !makingNow()) setMaking(j.making); // the page was reloaded while a shot is being made
     paintBoard(node);
   } catch (e) {
     console.warn("[LC H3 Story] board:", e.message);
@@ -1283,16 +1396,17 @@ function paintBoard(node) {
     const qd = node.__lcst.queued?.[s.id];
     if (qd && (segs[0]?.video?.t || 0) >= qd) delete node.__lcst.queued[s.id];
     const queued = !!node.__lcst.queued?.[s.id];
-    const st = queued ? "⏳ queued" : locked ? "🔒 locked" : broken ? "⚠ join broken: ↻ it" : changed ? "✏️ changed since made" : made ? `✅ made${segs.length > 1 ? ` · ${segs.length} parts` : ""}` : some ? "◐ part made" : "⬜ not made";
-    return `<div class="lcst-tile${changed || broken ? " chg" : ""}${locked ? " lck" : ""}"${broken ? ` title="This shot rolls on from shot ${i}, which was remade after this take: the join jumps. ↻ this shot to make it carry on from the new ending."` : ""}>
+    const now = makingNow();
+    const st = now && now.project === d.project && now.shot_id === s.id ? "🎬 making now" : queued ? "⏳ queued" : locked ? "🔒 locked" : broken ? "⚠ join broken: ↻ it" : changed ? "✏️ changed since made" : made ? `✅ made${segs.length > 1 ? ` · ${segs.length} parts` : ""}` : some ? "◐ part made" : "⬜ not made";
+    return `<div class="lcst-tile${s.listen ? " ear" : ""}${changed || broken ? " chg" : ""}${locked ? " lck" : ""}"${broken ? ` title="This shot rolls on from shot ${shotNo(d, i - 1)}, which was remade after this take: the join jumps. ↻ this shot to make it carry on from the new ending."` : ""}>
       <div class="th" data-bplay="${i}" style="${thumb ? `background-image:url('${fileURL(thumb)}')` : ""}" title="${some ? "▶ Play" : "Not made yet"}">
-        <b>${i + 1}</b>${thumb ? "" : "not made"}<span class="st">${st}</span></div>${usedLine(segs)}
+        <b>${shotNo(d, i)}</b>${thumb ? "" : "not made"}<span class="st">${st}${segs.some((g) => g.trim) ? " · ✂" : ""}</span></div>${usedLine(segs)}
       <div class="lcst-row">
-        <button class="lcst-b" data-bplay="${i}" ${some ? "" : "disabled"} title="Play this shot (📌 grab a frame as an anchor from the player)">▶</button>
+        <button class="lcst-b" data-bplay="${i}" ${some ? "" : "disabled"} title="Play this shot. In the player: 📌 keeps a frame as the room anchor, ✂ sets where the scene starts and ends">▶</button>
         <button class="lcst-b" data-btakes="${i}" ${segs.some((g) => g.takes) ? "" : "disabled"} title="Takes: see every take of this shot, play them and put an older one back">🎞${Math.max(0, ...segs.map((g) => g.takes || 0)) > 1 ? Math.max(...segs.map((g) => g.takes || 0)) : ""}</button>
         <button class="lcst-b" data-brepair="${i}" ${locked || !made || segs.length > 1 ? "disabled" : ""} title="${segs.length > 1 ? "Repair works on one-part shots: this one is made in parts" : "Repair: a new take of this shot that keeps its last moment, so a keep-rolling shot after it still joins (the old take is kept: 🎞)"}">🩹</button>
         <button class="lcst-b" data-bredo="${i}" ${locked ? "disabled" : ""} title="${made ? "Redo: a whole new take, new ending too. A keep-rolling shot after it then needs ↻ as well (the old take is kept: 🎞)" : "Make this shot"}">↻</button>
-        <button class="lcst-b" data-block="${i}" ${some ? "" : "disabled"} title="${locked ? "Unlock" : "Lock: ↻ and redo leave it alone"}">${locked ? "🔓" : "🔒"}</button>
+        <button class="lcst-b" data-block="${i}" ${some ? "" : "disabled"} title="${locked ? "Unlock" : "Lock: ↻ and redo leave it alone"}">${locked ? "🔒" : "🔓"}</button>
       </div></div>`;
   }).join("") || `<span class="lcst-tip">Add a shot to start.</span>`;
   const mv = node.__lcst.wrap.querySelector("[data-bmovie]");
@@ -1321,12 +1435,13 @@ function paintBoard(node) {
 
 /** 🎞: every take of a shot. Click one to play it, ✅ puts it back on the shot and joins the movie again (no GPU). */
 async function openTakes(node, i) {
-  document.querySelector(".lcst-play")?.remove();
+  const open = document.querySelector(".lcst-play");
+  open?.__lcClose ? open.__lcClose() : open?.remove();
   const project = getData(node).project;
   const shot = getData(node).shots[i];
   const box = document.createElement("div");
   box.className = "lcst-play";
-  box.innerHTML = `<div class="lcst-row"><b style="color:#eb4">🎞 Shot ${i + 1}: takes</b><span data-tinfo class="lcst-tip" style="flex:1"></span>
+  box.innerHTML = `<div class="lcst-row"><b style="color:#eb4">🎞 Shot ${shotNo(getData(node), i)}: takes</b><span data-tinfo class="lcst-tip" style="flex:1"></span>
       <button class="lcst-b" data-close>✕</button></div><video controls></video><div data-tlist></div>`;
   document.body.appendChild(box);
   const v = box.querySelector("video");
@@ -1375,10 +1490,9 @@ async function openTakes(node, i) {
         const r = await api.fetchApi("/lc_h3/story/take_use", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ project, shot_id: shot.id, part: parts[a].part, take: t.take, workflow: app.graph.serialize() }) }).then((x) => x.json());
         if (r.error) throw new Error(r.error);
-        const msg = `Take ${t.take} is back on shot ${i + 1}.` + (r.joined ? " The movie is joined again." : "");
-        status(node, msg + (r.problem ? ` ${r.problem}` : ""), !!r.problem);
-        await load(r.problem || msg);
-        if (r.problem) info(r.problem, true);
+        const msg = `Take ${t.take} is back on shot ${shotNo(getData(node), i)}.` + (r.joining ? " ⏳ Joining the movie again." : "");
+        status(node, msg);
+        await load(msg);
       } catch (err) {
         await load().catch(() => {});
         info(err.message, true);
@@ -1398,31 +1512,87 @@ async function openTakes(node, i) {
   }
 }
 
+/** The movie again with the cuts made in the player, in the background: "lc_h3_joined" says when it's done. */
+async function joinAgain(node, project) {
+  try {
+    const r = await api.fetchApi("/lc_h3/story/join", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ project, workflow: app.graph.serialize() }) }).then((x) => x.json());
+    if (r.error) throw new Error(r.error);
+    status(node, r.joining ? "⏳ Joining the movie with your cuts. 🎬 shows it when it's done." : r.later ? "✂ Cuts saved. The movie gets them when the shot being made is done." : "✂ Cuts saved. The movie gets them with the next shot you make.");
+  } catch (e) {
+    status(node, `✂ Cuts saved, but the movie was not joined: ${e.message}`, true);
+  }
+}
+
+api.addEventListener("lc_h3_joined", ({ detail }) => {
+  for (const n of everyNode()) {
+    if (!isStory(n) || !n.__lcst || getData(n).project !== detail?.project) continue;
+    status(n, detail.problem ? `⚠️ The movie was not joined again: ${detail.problem}` : "🎬 The movie is joined again.", !!detail.problem);
+    refreshBoard(n);
+  }
+});
+
 /** ▶: the shot's parts one after the other (the parts the movie uses); 📌 grabs the frame on screen as an anchor of
- * the shot's place, 🖼 makes it the next shot's start frame. */
+ * the shot's place, ✂ sets where the movie cuts into and out of the shot. */
 function openPlayer(node, segs, shot, i, movie) {
-  document.querySelector(".lcst-play")?.remove();
+  const open = document.querySelector(".lcst-play");
+  open?.__lcClose ? open.__lcClose() : open?.remove();
   const box = document.createElement("div");
   box.className = "lcst-play";
-  box.innerHTML = `<div class="lcst-row"><b style="color:#eb4">${movie ? "🎬 The movie" : `Shot ${i + 1}`}</b><span data-pinfo class="lcst-tip" style="flex:1"></span>
+  box.innerHTML = `<div class="lcst-row"><b style="color:#eb4">${movie ? "🎬 The movie" : `Shot ${shotNo(getData(node), i)}`}</b><span data-pinfo class="lcst-tip" style="flex:1"></span>
       ${movie ? "" : `<button class="lcst-b" data-pin title="Room anchor: this frame is shown to H3 as a reference for the shot's place (who sits where, the furniture), so later shots there keep the room. It does not start any shot.">📌 Room anchor</button>`}
-      ${movie || !getData(node).shots[i + 1] ? "" : `<button class="lcst-b" data-next title="Shot ${i + 2} opens exactly on this frame (its 🖼 start). A keep-rolling shot ${i + 2} becomes a cut, since rolling already starts from the end of this one.">🖼 Start shot ${i + 2} here</button>`}
+      ${movie ? "" : `<button class="lcst-b" data-cutin title="Start scene here: the movie cuts into this shot at this frame. Nothing is made again, and the take keeps every frame.">✂ Start scene here</button>
+      <button class="lcst-b" data-cutout title="End scene here: the movie cuts away from this shot after this frame. Nothing is made again, and the take keeps every frame.">✂ End scene here</button>
+      <button class="lcst-b" data-cutoff title="Use the whole shot again">↺ Whole shot</button>`}
       <button class="lcst-b" data-close>✕</button></div><video controls autoplay></video>`;
   document.body.appendChild(box);
   const v = box.querySelector("video");
   let k = 0;
+  const showCut = () => {
+    const [a, z] = segs[k].trim || [];
+    box.querySelector("[data-pinfo]").textContent = [segs.length > 1 ? `part ${k + 1} of ${segs.length}` : "", segs[k].trim ? `✂ the movie uses ${(a / 24).toFixed(2)} to ${(z / 24).toFixed(2)} s` : ""].filter(Boolean).join(" · ");
+    if (movie) return;
+    const [noIn, noOut] = segs[k].cant_cut || ["", ""];
+    for (const [sel, why] of [["[data-cutin]", noIn], ["[data-cutout]", noOut]]) {
+      const btn = box.querySelector(sel);
+      const tip = btn.dataset.tip || (btn.dataset.tip = btn.title);
+      btn.disabled = !!why;
+      btn.title = why || tip;
+    }
+    box.querySelector("[data-cutoff]").style.display = segs[k].trim ? "" : "none";
+  };
   const play = () => {
     v.src = fileURL(segs[k].video);
-    box.querySelector("[data-pinfo]").textContent = segs.length > 1 ? `part ${k + 1} of ${segs.length}` : "";
+    v.onloadedmetadata = () => segs[k].trim && (v.currentTime = segs[k].trim[0] / 24 + 0.001); // it plays what the movie uses
+    was = 0;
+    showCut();
   };
-  v.onended = () => {
+  const next = () => {
     if (k < segs.length - 1) {
       k += 1;
       play();
     }
   };
+  // it stops where the cut is; drag past it to see the rest and move the cut
+  let was = 0;
+  v.onseeking = () => (was = v.currentTime); // a jump is not a crossing
+  v.ontimeupdate = () => {
+    const end = segs[k].trim ? segs[k].trim[1] / 24 : 0;
+    const crossed = end && !v.paused && was < end && v.currentTime >= end && v.currentTime - was < 0.6;
+    was = v.currentTime;
+    if (!crossed) return;
+    v.pause();
+    v.currentTime = end - 0.02;
+    next();
+  };
+  v.onended = next;
   play();
-  const close = () => box.remove();
+  let cutsMade = false;
+  const close = () => {
+    box.remove();
+    if (cutsMade) joinAgain(node, getData(node).project);
+  };
+  box.__lcClose = close;
   box.querySelector("[data-close]").onclick = close;
   box.addEventListener("keydown", (e) => (e.stopPropagation(), e.key === "Escape" && close()), true);
   const grab = async () => {
@@ -1436,17 +1606,17 @@ function openPlayer(node, segs, shot, i, movie) {
   };
   // the buttons answer on themselves (the Story node's status line is often off screen behind the player): working,
   // then green with what happened, or red with why; plus a toast. The player stays open for the room anchor (add a few)
-  const feedback = (btn, state, text) => {
+  const feedback = (btn, state, text, busy, toastText) => {
     const label = btn.dataset.label || (btn.dataset.label = btn.textContent);
     btn.disabled = state === "busy";
-    btn.textContent = state === "busy" ? "⏳ grabbing the frame…" : text;
+    btn.textContent = state === "busy" ? busy || "⏳ grabbing the frame…" : text;
     btn.style.background = state === "ok" ? "#1e6b3a" : state === "err" ? "#7a2222" : "";
     btn.style.borderColor = state === "ok" ? "#3fbf6f" : state === "err" ? "#e05555" : "";
     if (state !== "busy") {
       clearTimeout(btn.__lcReset);
-      btn.__lcReset = setTimeout(() => ((btn.textContent = label), (btn.style.background = ""), (btn.style.borderColor = ""), (btn.disabled = false)), 2500);
+      btn.__lcReset = setTimeout(() => ((btn.textContent = label), (btn.style.background = ""), (btn.style.borderColor = ""), (btn.disabled = false), showCut()), 2500);
       try {
-        app.extensionManager?.toast?.add({ severity: state === "ok" ? "success" : "error", summary: "LC H3 Story", detail: text, life: 4000 });
+        app.extensionManager?.toast?.add({ severity: state === "ok" ? "success" : "error", summary: "LC H3 Story", detail: toastText || text, life: toastText ? 7000 : 4000 });
       } catch (_e) {}
     }
   };
@@ -1459,7 +1629,7 @@ function openPlayer(node, segs, shot, i, movie) {
       if (!place) throw new Error("This shot has no place to add the anchor to.");
       place.anchors = [...(place.anchors || []), pic];
       setData(node, d, true);
-      const msg = `📌 Room anchor ${place.anchors.length} added to ${place.name} (${v.currentTime.toFixed(2)} s of shot ${i + 1})`;
+      const msg = `📌 Room anchor ${place.anchors.length} added to ${place.name} (${v.currentTime.toFixed(2)} s of shot ${shotNo(getData(node), i)})`;
       status(node, msg + ".");
       feedback(btn, "ok", `✅ ${msg}`);
     } catch (err) {
@@ -1467,26 +1637,33 @@ function openPlayer(node, segs, shot, i, movie) {
       feedback(btn, "err", `⚠ ${err.message}`);
     }
   });
-  // the next shot opens exactly on this frame: its 🖼 start slot (a pinned frame 0 is followed exactly)
-  box.querySelector("[data-next]")?.addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    feedback(btn, "busy");
+  // ✂ where the movie cuts into and out of this take: saved with the take, the movie is joined again
+  const sendCut = async (btn, what, done) => {
+    v.pause();
+    feedback(btn, "busy", "", "⏳ saving the cut…");
     try {
-      const { d, pic } = await grab();
-      const nxt = d.shots[i + 1];
-      if (!nxt) throw new Error("There is no next shot.");
-      nxt.start = pic;
-      if ((nxt.join || "cut") === "roll") nxt.join = "cut"; // a keep-rolling shot starts from the shot before: a start frame needs a cut
-      setData(node, d, true);
-      const msg = `🖼 Shot ${i + 2} now starts on this frame (${v.currentTime.toFixed(2)} s of shot ${i + 1}). Run to make it again`;
-      status(node, msg + ".");
-      feedback(btn, "ok", `✅ ${msg}`);
-      setTimeout(close, 1500);
+      const d = getData(node);
+      const r = await api.fetchApi("/lc_h3/story/trim", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: d.project, index: segs[k].index, ...what }) }).then((x) => x.json());
+      if (r.error) throw new Error(r.error);
+      segs[k].trim = r.first || r.end < r.frames ? [r.first, r.end] : null;
+      showCut();
+      const msg = `${done} Shot ${shotNo(d, i)} is ${((r.end - r.first) / 24).toFixed(2)} s in the movie. Close the player and the movie is joined with your cuts.` + (r.note ? ` ⚠️ ${r.note}` : "");
+      cutsMade = true;
+      status(node, msg);
+      feedback(btn, "ok", "✅ cut saved", undefined, msg);
+      refreshBoard(node);
     } catch (err) {
       status(node, err.message, true);
       feedback(btn, "err", `⚠ ${err.message}`);
     }
-  });
+  };
+  const frameNow = () => Math.floor(v.currentTime * 24 + 0.01);
+  if (!movie) {
+    box.querySelector("[data-cutin]").onclick = (e) => sendCut(e.currentTarget, { first: frameNow() }, "✂ Starts here.");
+    box.querySelector("[data-cutout]").onclick = (e) => sendCut(e.currentTarget, { end: frameNow() + 1 }, "✂ Ends here.");
+    box.querySelector("[data-cutoff]").onclick = (e) => sendCut(e.currentTarget, { whole: true }, "↺ The whole shot again.");
+  }
 }
 
 function findSegment() {
@@ -1535,11 +1712,22 @@ async function makeShot(node, i, how = "redo") {
   const b = shotsB.find((s) => s.shot_id === d.shots[i].id);
   const segs = (b?.segments || []).map((x) => x.index).filter(Boolean);
   if (!segs.length) return status(node, "Could not find that shot in the saved plan. 💾 Save and try again.", true);
+  // a cut back to an earlier setup copies that shot's first frame: ↻ on it first would copy the old one
+  const from = shotsB.find((s) => b.segments[0].opens_on && s.segments.some((g) => g.index === b.segments[0].opens_on));
+  const old = from && from !== b && !from.segments.some((g) => g.locked) // 🔒 = keep it as it is
+    && (!from.segments[0].made || from.segments[0].changed)
+    && !node.__lcst.queued?.[from.shot_id] && makingNow()?.shot_id !== from.shot_id;
+  if (old && node.__lcst.warnedFrom !== `${b.shot_id}|${from.shot_id}`) {
+    node.__lcst.warnedFrom = `${b.shot_id}|${from.shot_id}`;
+    const a = shotNo(d, d.shots.findIndex((s) => s.id === from.shot_id));
+    return status(node, `⚠️ Shot ${shotNo(d, i)} opens on shot ${a}'s first frame, and shot ${a} needs to be made again. ↻ shot ${a} first. (↻ here again makes it anyway.)`, true);
+  }
+  node.__lcst.warnedFrom = "";
   const nb = d.shots[i + 1] && shotsB.find((s) => s.shot_id === d.shots[i + 1].id);
   const rollsOn = !!(nb?.segments?.[0]?.made && nb.segments[0].mode === "CONTINUE");
   const repair = how === "repair" && segs.length === 1 && (b?.segments || []).every((g) => g.made);
-  status(node, repair ? `🩹 Repairing shot ${i + 1}: new take, same ending${rollsOn ? `, so shot ${i + 2} still joins` : ""}.`
-    : `↻ Making shot ${i + 1} (segment ${segs[0]}${segs.length > 1 ? `-${segs[segs.length - 1]}` : ""}).${rollsOn ? ` ⚠ Shot ${i + 2} will need ↻ too.` : " Nothing after it is touched."}`);
+  status(node, repair ? `🩹 Repairing shot ${shotNo(d, i)}: new take, same ending${rollsOn ? `, so shot ${shotNo(d, i + 1)} still joins` : ""}.`
+    : `↻ Making shot ${shotNo(d, i)} (segment ${segs[0]}${segs.length > 1 ? `-${segs[segs.length - 1]}` : ""}).${rollsOn ? ` ⚠ Shot ${shotNo(d, i + 1)} will need ↻ too.` : " Nothing after it is touched."}`);
   try {
     const at = Math.floor(Date.now() / 1000);
     window.__lcH3Only = { project: d.project, rest: segs.slice(1) }; // the chain stops once these are made
@@ -2257,7 +2445,7 @@ async function makeThis(node, info) {
   const sect = sectionNodes(maker, isShot ? /storyboard maker/i : /story card prompt/i);
   was.modes = sect.map((n) => [n, n.mode]);
   was.make = makeNodes.map((n) => [n, n.mode]);
-  const who = isShot ? `shot ${info.shot}` : aim.name;
+  const who = isShot ? `shot ${shotNo(getData(node), Number(info.shot) - 1)}` : aim.name;
   const before = card?.[info.slot]?.filename || "";
   const sidx = (n, nm) => n.widgets.find((w) => w.name === nm);
   node.__lcstMaking = true; // taken now: a second ✨ while this one waits for the lock is refused
@@ -2296,6 +2484,47 @@ async function makeThis(node, info) {
   status(node, now && now !== before ? `✨ New ${info.what} for ${who}. The old one is kept: ↶ brings it back.` : `✨ ${who}'s ${info.what} did not change: check the run for an error.`, !(now && now !== before));
 }
 
+/** The whole prompt the ✨ 360 is drawn from, same words as the server's card_prompt: your own text (✎ Edit, pano_edit),
+ * else what LC Vision read in the room picture (pano_prompt), else the description. */
+function panoText(p, auto) {
+  const flat = (x) => String(x || "").replace(/\s+/g, " ").trim();
+  if (!auto && flat(p.pano_edit)) return flat(p.pano_edit);
+  const head = "A 360 degree equirectangular panorama photo, taken from the middle of ", tail = " No people. Seamless 360 panorama, horizon level in the middle.";
+  const read = flat(p.pano_prompt);
+  if (read) return `${head}the place at seated eye level. ${read}${tail}`;
+  const desc = String(p.description || p.name || "").trim().replace(/\.+$/, "");
+  return desc ? flat(`${head}${desc} at seated eye level.${tail}`).replace(/\.\s*\./g, ".").replace(/(^|[.!?]\s+)([a-z])/g, (m, x, y) => x + y.toUpperCase()) : "";
+}
+
+/** The 360 prompt of a place card, shown and edited the way a shot's H3 prompt is. */
+function paintPano(node, pv, i) {
+  const p = getData(node).places[i];
+  if (!p) return;
+  const key = `pano:${p.id}`, mine = String(p.pano_edit || "").trim();
+  const head = `<div class="lcst-pvh">${mine ? "<b>✎ your text: the cards no longer change it</b>" : String(p.pano_prompt || "").trim() ? "from the room picture" : "from the description"}</div>`;
+  if (!node.__lcstEditing?.has(key)) {
+    pv.innerHTML = `${head}<pre>${esc(panoText(p) || "…")}</pre>`;
+    return;
+  }
+  pv.innerHTML = `${head}<textarea spellcheck="false">${esc(panoText(p))}</textarea>`
+    + `<div class="lcst-row"><button class="lcst-b" data-pvsave>Use this text</button><button class="lcst-b" data-pvcancel>Cancel</button>`
+    + `<button class="lcst-b" data-pvauto title="Throw your text away and build it from the cards again">↶ Back to automatic</button></div>`;
+  const close = (text) => {
+    node.__lcstEditing.delete(key);
+    if (text === undefined) {
+      paintPano(node, pv, i);
+      return fit(node);
+    }
+    const d2 = getData(node), q = d2.places[i];
+    if (text && text !== panoText(q, true)) q.pano_edit = text;
+    else delete q.pano_edit;
+    setData(node, d2, true);
+  };
+  pv.querySelector("[data-pvcancel]").onclick = () => close();
+  pv.querySelector("[data-pvauto]").onclick = () => close("");
+  pv.querySelector("[data-pvsave]").onclick = () => close(pv.querySelector("textarea").value.trim());
+}
+
 /** 🌐 360 from card: LC Vision reads the room picture and writes the whole place out (pano_prompt on the place card), then the
  * Card Prompt's ✨ 360 draws from that. */
 async function pano360FromRoom(node, i) {
@@ -2304,7 +2533,7 @@ async function pano360FromRoom(node, i) {
   const p = d.places[i];
   if (!p?.picture?.filename) return status(node, "Put a room picture on the card first.", true);
   if (!String(p.name || "").trim()) return status(node, "Name the place first.", true);
-  if (p.panorama?.filename && !window.confirm("Make a new 360 from the room picture?\nThe 360 on the card now is kept: ↶ brings it back.")) return;
+  if (p.panorama?.filename && !window.confirm("Make a new 360 from the room picture?\nThe 360 on the card now is kept: ↶ brings it back.\nThe 360 prompt is written again.")) return;
   try {
     status(node, "🌐 LC Vision is reading the room picture...");
     const m = await api.fetchApi("/lc_vision/boxes/models").then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -2327,7 +2556,9 @@ async function pano360FromRoom(node, i) {
     }).then((r) => r.json());
     if (j.error) throw new Error(j.error);
     const now = getData(node);
-    now.places[i].pano_prompt = j.text;
+    now.places[i].pano_prompt = j.text; // under 360 prompt on the card, to read and ✎ Edit
+    delete now.places[i].pano_edit;
+    (node.__lcstOpen = node.__lcstOpen || new Set()).add(`pano:${now.places[i].id}`);
     setData(node, now, true);
   } catch (e) {
     return status(node, e.message || String(e), true);
@@ -2458,6 +2689,7 @@ function render(node) {
             <button class="lcst-b" data-del="places|${i}" title="Remove this place">${TRASH}</button>
           </div>
           <textarea rows="2" data-p="${i}" data-f="description" placeholder="What is there: the room, the furniture, the light">${esc(p.description)}</textarea>
+          <details class="lcst-pv"${node.__lcstOpen?.has(`pano:${p.id}`) ? " open" : ""} data-pvd="pano:${esc(p.id)}"><summary>360 prompt ▾<button class="lcst-b" data-panoedit="${i}" title="Write the 360's prompt by hand. ✨ on the 🌐 360 draws it from exactly these words.">✎ Edit</button><button class="lcst-b" data-panoref="${i}" title="Build it from the card again now and show exactly what the 360 is drawn from.">↻</button></summary><div data-panopv="${i}">…</div></details>
           <div class="lcst-anch"><span class="lcst-tip" title="More angles of the same room, up to 3 (4 with the room picture). Each one goes to H3 as its own picture, so the room holds from every side. Best with Ref2VA. A 2x2 sheet in one picture comes out as a split screen: use separate pictures.">🧭 room angles</span>
             ${(p.room_views || []).slice(0, 3).map((a, k) => slotHTML(a, `data-rview="${i}|${k}"`, "")).join("")}
             ${(p.room_views || []).length < 3 ? slotHTML(null, `data-rview="${i}|new"`, "+") : ""}
@@ -2502,9 +2734,9 @@ function render(node) {
       const hf = heardFrom(d, i), ll = s.listen ? " disabled" : "";  // a listener's line, place and length come from the speaker's shot
       const next = d.shots[i + 1]?.listen?.of === s.id ? d.shots[i + 1] : null;
       if ((node.properties?.lcstMin || []).includes(s.id)) {
-        const sum = `${rs ? "🎞" : s.listen ? "👂" : "✂"} ${src.framing || "wide shot"} · ${s.subject || "everyone"}${s.line ? ` · ${s.speaker || "?"}: \u201c${s.line}\u201d` : ""}${s.action ? ` · ${s.action}` : ""}`;
-        return `<div class="lcst-card lcst-min"><div class="lcst-row">
-          <span class="lcst-n">${i + 1}</span>
+        const sum = `${rs ? "🎞" : s.listen ? "👂" : "✂"} ${src.framing || "wide shot"} · ${peopleOf(d, i, names).join(", ") || "nobody"}${s.line ? ` · ${s.speaker || "?"}: \u201c${s.line}\u201d` : ""}${s.action ? ` · ${s.action}` : ""}`;
+        return `<div class="lcst-card lcst-min${s.listen ? " lcst-ear" : ""}"><div class="lcst-row">
+          <span class="lcst-n">${shotNo(d, i)}</span>
           <button class="lcst-b" data-min="${i}" title="Show this shot">▸</button>
           <span class="lcst-sum" title="${esc(sum)}">${esc(sum)}</span>
           <button class="lcst-b" data-mv="${i}|-1" title="Move up" ${i && !s.listen ? "" : "disabled"}>↑</button>
@@ -2512,12 +2744,14 @@ function render(node) {
           <button class="lcst-b" data-del="shots|${i}" title="Remove this shot">${TRASH}</button>
         </div></div>`;
       }
-      return `<div class="lcst-card">
+      const fresh = s.listen && node.__lcstNew?.id === s.id && Date.now() - node.__lcstNew.t < 5000;
+      return `<div class="lcst-card${s.listen ? " lcst-ear" : ""}${fresh ? " lcst-new" : ""}"${s.listen ? ` data-ear="${esc(s.id)}"` : ""}>
+        ${s.listen ? `<div class="lcst-earband">👂 ${hf ? `Extra shot, added by the 👂 menu on shot ${shotNo(d, i - 1)}` : "Extra shot, added by the 👂 menu"}. Will be cut into the first shot</div>` : ""}
         <div class="lcst-row">
-          <span class="lcst-n">${i + 1}</span>
+          <span class="lcst-n">${shotNo(d, i)}</span>
           <button class="lcst-b" data-min="${i}" title="Minimize this shot to one line">▾</button>
           <select data-s="${i}" data-f="framing"${lk} title="How the shot is framed">${opts(FRAMINGS, src.framing || "wide shot")}</select>
-          <select data-s="${i}" data-f="subject" title="Who the shot is on. nobody: no people in it, the place alone (only a voiceover can speak)">${opts(["everyone", "nobody", ...names], names.includes(s.subject) || s.subject === "nobody" ? s.subject : "everyone", { nobody: "nobody (empty)" })}</select>
+          ${s.listen ? `<select data-s="${i}" data-f="subject" title="Who listens">${opts(names, s.subject)}</select>` : ""}
           <select data-s="${i}" data-f="move" title="Camera move">${opts(MOVES, s.move || "still")}</select>
           ${i && !s.listen ? `<select data-s="${i}" data-f="join" title="cut: a new shot. keep rolling: no cut, the camera carries straight on from the shot before">${opts(["cut", "roll"], s.join === "roll" ? "roll" : "cut", { cut: "✂ cut", roll: "🎞 keep rolling" })}</select>` : ""}
           ${rs ? `<span class="lcst-tip" title="Keep rolling carries the camera straight on: the framing, the place, the 🌐 angle and the clothes come from shot ${rs[1]} (who is in it stays yours: someone can walk in), and the opening frames are the shot before's last moment (no start frame or blocking). Change them on shot ${rs[1]}, or make this a cut.">🔒 from shot ${rs[1]}</span>` : ""}
@@ -2530,11 +2764,7 @@ function render(node) {
           <button class="lcst-b" data-del="shots|${i}" title="Remove this shot">${TRASH}</button>
         </div>
         <textarea rows="2" data-s="${i}" data-f="action" placeholder="What happens (before the line). Or write timed beats: At 0.00 seconds, ... At 2.40 seconds, ...">${esc(s.action)}</textarea>
-        ${Object.entries(robeOf(d)).filter(([, items]) => items.length > 1 || items.some((x) => x.card)).length ? `<div class="lcst-row">
-          ${Object.entries(robeOf(d)).filter(([, items]) => items.length > 1 || items.some((x) => x.card)).map(([nm, items]) =>
-            `<span class="lcst-tip">👗 ${esc(nm)}</span><select data-so="${i}|${esc(nm)}"${lk} title="${esc(nm)}'s outfit from this shot on (blank = as before)">
-              <option value="">as before</option>${items.map((x) => `<option value="${esc(x.id)}"${s.outfit?.[nm] === x.id ? " selected" : ""}>${esc(x.label)}${x.card ? "" : " · cast card"}${x.pic ? "" : " (no picture)"}</option>`).join("")}</select>`).join("")}
-        </div>` : ""}
+        ${peopleRow(d, i, names, rs)}
         ${s.listen ? `<div class="lcst-row">
           <span class="lcst-tip" style="flex:1" title="The same recorded line, heard instead of said. The line, the place and the length follow the shot before.">👂 ${hf ? `listens to ${esc(hf.speaker || "?")}: \u201c${esc(hf.line)}\u201d` : "its speaker's shot is gone"}</span>
           ${hf ? `<span class="lcst-tip">cut at</span><input class="lcst-sec" data-lcut="${i}" value="${esc(s.listen.cut ?? "")}" placeholder="auto" title="Seconds into the line. Empty = auto, a little before the middle. A new number only joins the movie again.">
@@ -2543,10 +2773,10 @@ function render(node) {
           <select data-s="${i}" data-f="speaker" style="width:100px" title="Who says the line. (V.O.) = voiceover: heard off screen, lips closed">${opts(["", ...names, ...names.map((n) => n + " (V.O.)")], s.speaker || "", { "": "no line" })}</select>
           <input data-s="${i}" data-f="line" value="${esc(s.line)}" placeholder="The line, word for word" style="flex:1">
           <span class="lcst-tip" data-wc="${i}">${words(s.line) ? words(s.line) + " words" : ""}</span>
-          <button class="lcst-b${s.line_audio?.filename ? " on" : ""}" data-rec="${i}"${lk} title="${esc(s.line_audio?.filename
+          <button class="lcst-b${s.line_audio?.filename ? " on" : ""}" data-rec="${i}" title="${esc(s.line_audio?.filename
             ? `Recorded line: ${s.line_audio.filename} (${s.line_audio.seconds} s). Make locks it into the sound when the shot says the line, so the mouth moves to your voice. Click to change.`
             : "Recorded line (optional): pick a clip you made in Voice Studio. Make puts it in the sound at the second the line is said, and the shot's length fits it.")}">🎙${s.line_audio?.filename ? " " + Number(s.line_audio.seconds || 0).toFixed(1) + " s" : ""}</button>
-          ${s.line_audio?.filename ? `<button class="lcst-b" data-norec="${i}"${lk} title="Remove the recorded line (H3 speaks the line itself again)">×</button>` : ""}
+          ${s.line_audio?.filename ? `<button class="lcst-b" data-norec="${i}" title="Remove the recorded line (H3 speaks the line itself again)">×</button>` : ""}
           ${canListen(d, i, names) || next ? `<select data-lsn="${i}" style="width:104px" title="Cut to the person listening in the middle of this line, while the voice plays on. Adds their shot right after this one.">${opts(["", "close-up", "over the shoulder"], next ? (["close-up", "over the shoulder"].includes(next.framing) ? next.framing : "close-up") : "", { "": "👂 no cut", "close-up": "👂 close-up", "over the shoulder": "👂 over the shoulder" })}</select>` : ""}
         </div>`}
         <div class="lcst-row">
@@ -2586,6 +2816,7 @@ function render(node) {
       if (!f) return;
       const set = () => {
         d[list][i][f] = el.value;
+        if (list === "shots" && f === "framing") syncSubject(d.shots[i], names);
         if (list === "shots" && f === "line") {
           const wc = face.wrap.querySelector(`[data-wc="${i}"]`);
           if (wc) wc.textContent = words(el.value) ? `${words(el.value)} words` : "";
@@ -2604,7 +2835,13 @@ function render(node) {
       if (el.tagName === "SELECT") el.onchange = set;
       else {
         el.oninput = set;
-        if (f === "name" || f === "seconds") el.onchange = () => save(true); // seconds: shows / hides the auto button
+        if (f === "name" && list === "cast") {
+          const was = String(d.cast[i].name || "").trim();
+          el.onchange = () => {
+            renamePerson(d, was, String(el.value).trim());
+            save(true);
+          };
+        } else if (f === "name" || f === "seconds") el.onchange = () => save(true); // seconds: shows / hides the auto button
       }
     });
   bind("c", "cast");
@@ -2620,6 +2857,7 @@ function render(node) {
     wireSlot(node, el, async (pic, lib) => {
       keepOld(item, field);
       item[field] = kind === "p" ? pic : await onGrey(node, pic); // cast, outfits and props go on plain grey
+      if (kind === "p") delete item.pano_prompt; // it was read from the picture before
       if (kind === "w") {
         if (lib && !String(item.outfit_notes || "").trim()) item.outfit_notes = lib.text || ""; // the library card text
         return save(true);
@@ -2636,6 +2874,7 @@ function render(node) {
       e.stopPropagation();
       keepOld(item, field);
       item[field] = null;
+      if (kind === "p") delete item.pano_prompt; // it was read from that picture
       save(true);
     });
     el.querySelector("[data-crop]")?.addEventListener("click", (e) => {
@@ -2666,11 +2905,24 @@ function render(node) {
     if (!d.shots[i].loras.length) delete d.shots[i].loras;
     save(true);
   }));
+  q("[data-who]").forEach((el) => (el.onchange = () => {
+    const i = Number(el.dataset.who.split("|")[0]), nm = el.dataset.who.slice(el.dataset.who.indexOf("|") + 1), s = d.shots[i];
+    const here = new Set(peopleOf(d, i, names));
+    if (el.checked) here.add(nm);
+    else {
+      here.delete(nm);
+      if (s.outfit) delete s.outfit[nm]; // or it would change their clothes in the shots after this one
+      if (s.outfit && !Object.keys(s.outfit).length) delete s.outfit;
+    }
+    s.people = names.filter((n) => here.has(n));
+    syncSubject(s, names);
+    save(true);
+  }));
   q("[data-so]").forEach((el) => (el.onchange = () => {
     const [i, nm] = [Number(el.dataset.so.split("|")[0]), el.dataset.so.slice(el.dataset.so.indexOf("|") + 1)];
     const s = d.shots[i];
     s.outfit = { ...(s.outfit || {}) };
-    if (el.value) s.outfit[nm] = el.value;
+    if (el.value && el.value !== wornBefore(d, i, nm, robeOf(d)[nm] || [])?.id) s.outfit[nm] = el.value; // the one they wear already: nothing to save
     else delete s.outfit[nm];
     if (!Object.keys(s.outfit).length) delete s.outfit;
     save(true);
@@ -2736,6 +2988,30 @@ function render(node) {
       save(true);
     });
   });
+  q("[data-panopv]").forEach((el) => {
+    const i = Number(el.dataset.panopv);
+    paintPano(node, el, i);
+    for (const f of ["name", "description"]) // it follows the card as that is typed
+      face.wrap.querySelector(`[data-p="${i}"][data-f="${f}"]`)?.addEventListener("input", () => { if (!node.__lcstEditing?.has(`pano:${d.places[i].id}`)) paintPano(node, el, i); });
+  });
+  q("[data-panoedit]").forEach((b) => (b.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const i = Number(b.dataset.panoedit), key = `pano:${d.places[i].id}`;
+    (node.__lcstEditing = node.__lcstEditing || new Set()).add(key);
+    (node.__lcstOpen = node.__lcstOpen || new Set()).add(key);
+    b.closest("details").open = true;
+    paintPano(node, face.wrap.querySelector(`[data-panopv="${i}"]`), i);
+    fit(node);
+  }));
+  q("[data-panoref]").forEach((b) => (b.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const i = Number(b.dataset.panoref);
+    paintPano(node, face.wrap.querySelector(`[data-panopv="${i}"]`), i);
+    b.textContent = "✓";
+    setTimeout(() => (b.textContent = "↻"), 900);
+  }));
   q("[data-von]").forEach((b) => (b.onclick = () => {
     const i = Number(b.dataset.von);
     const s = d.shots[i];
@@ -2852,7 +3128,12 @@ function render(node) {
     const i = Number(sel.dataset.lsn), s = d.shots[i];
     const l = d.shots[i + 1]?.listen?.of === s.id ? d.shots[i + 1] : null;
     if (!sel.value) {
-      if (l) d.shots.splice(i + 1, 1);
+      if (l) {
+        d.shots.splice(i + 1, 1);
+        save(true);
+        status(node, `👂 Shot ${shotNo(d, i)}a (the listener) was taken out.`);
+        return;
+      }
     } else if (l) l.framing = sel.value;
     else {
       const others = names.filter((n) => n !== s.speaker);
@@ -2863,13 +3144,28 @@ function render(node) {
       d.shots.splice(i + 1, 0, { id: uid("s"), listen: { of: s.id, cut: "", side: "right" }, framing: sel.value, subject: who, move: "still", join: "cut",
         where: "", action: `${who} listens, ${their} lips closed.`, speaker: "", line: "", after: "", seconds: "" });
       const made = d.shots[i + 1];
+      node.__lcstNew = { id: made.id, t: Date.now() };
+      const tell = () => {
+        status(node, `👂 Shot ${shotNo(d, i + 1)} was added under shot ${shotNo(d, i)}: ${who} listens.`);
+        setTimeout(() => {  // bring the new card on screen: only the Story's own list scrolls, never the canvas
+          const el = node.__lcst?.wrap.querySelector(`[data-ear="${made.id}"]`);
+          let box = el?.parentElement;
+          while (box && !(box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box === node.__lcst.wrap ? null : box.parentElement;
+          if (!box) return;
+          const k = box.getBoundingClientRect().height / box.offsetHeight || 1;  // the canvas zoom
+          const a = el.getBoundingClientRect(), r = box.getBoundingClientRect();
+          if (a.top < r.top || a.bottom > r.bottom) box.scrollTop += (a.top - r.top - r.height * 0.3) / k;
+        }, 80);
+      };
       save(true);
+      tell();
       const j = await api.fetchApi(`/lc_h3/story/speaker_side?project=${encodeURIComponent(d.project || "")}&shot=${encodeURIComponent(s.id)}`).then((r) => r.json()).catch(() => ({}));
       const now = getData(node);  // the board may have changed while the finished shot was read
       const mine = now.shots.find((x) => x.id === made.id);
       if (j.side && mine?.listen && mine.listen.side !== j.side) {
         mine.listen.side = j.side;
         setData(node, now, true);
+        tell();
       }
       return;
     }
@@ -2952,7 +3248,8 @@ function render(node) {
     else {
       const first = !d.shots.length;
       d.shots.push({ id: uid("s"), framing: first ? "wide shot" : "close-up", subject: first ? "everyone" : names[0] || "everyone", move: "still",
-        join: "cut", where: "", action: "", speaker: "", line: "", after: "", seconds: "" });
+        join: "cut", where: "", action: "", speaker: "", line: "", after: "", seconds: "",
+        ...(names.length ? { people: first ? [...names] : [names[0]] } : {}) });
     }
     save(true);
     const sel = list === "cast" ? `[data-c="${d.cast.length - 1}"][data-f="name"]` : list === "places" ? `[data-p="${d.places.length - 1}"][data-f="name"]`
@@ -3123,6 +3420,12 @@ async function suiteTick(node) {
       node.__lcstSuiteEdit = 0;
       return;
     }
+    // a workflow just opened on its own project: a newer save in the folder wins, or this older copy would go over it
+    if (want && node.__lcstSuiteSig === undefined && !node.__lcstSuiteLooked) {
+      node.__lcstSuiteLooked = true;
+      if (await pickUpNewerSave(node)) node.__lcstSuiteSig = boardSig(getData(node));
+      return;
+    }
     // edits save by themselves, 4 s after the last change
     const sig = boardSig(d);
     if (!want || sig === node.__lcstSuiteSig) return (node.__lcstSuiteEdit = 0);
@@ -3161,9 +3464,19 @@ app.registerExtension({
     });
     // a stopped or failed run made nothing: ⏳ queued goes back to what the shot was
     for (const ev of ["execution_interrupted", "execution_error"])
-      api.addEventListener(ev, () => {
-        for (const n of everyNode()) if (isStory(n) && n.__lcst?.queued) (n.__lcst.queued = {}), paintBoard(n);
+      api.addEventListener(ev, async () => {
+        await new Promise((r) => setTimeout(r, 800)); // the stopped job is out of the queue by then
+        for (const n of everyNode()) {
+          if (!isStory(n) || !n.__lcst?.queued) continue;
+          const still = await queuedRedos(getData(n).project).catch(() => []); // the other ↻ shots are still waiting
+          const by = Object.fromEntries((n.__lcst.board?.shots || []).map((s) => [s.shot_id, s.segments?.[0]?.index]));
+          n.__lcst.queued = Object.fromEntries(Object.entries(n.__lcst.queued).filter(([id]) => still.includes(by[id])));
+          paintBoard(n);
+        }
       });
+    document.addEventListener("lc-h3-making", () => {
+      for (const n of everyNode()) if (isStory(n) && n.__lcst) paintBoard(n);
+    });
     // LC H3 Save to Story put a picture on a card (story.json is saved already): the open Story node takes it too
     api.addEventListener("executed", (e) => {
       const p = e.detail?.output?.lc_story_card?.[0];
@@ -3259,7 +3572,9 @@ async function pickUpNewerSave(node) {
     const j = await api.fetchApi(`/lc_h3/story/load?project=${encodeURIComponent(d.project)}&t=${Date.now()}`).then((r) => r.json());
     const disk = j.story;
     if (!disk || disk.imported || !(Number(disk.saved) > (Number(d.saved) || 0) + 1)) return;
-    setData(node, { ...blank(), ...disk, project: d.project }, true);
+    setData(node, { ...blank(), ...disk, project: d.project, ...(node.type === SUITE ? { model: d.model } : {}) }, true);
+    if (node.type === SUITE) await new Promise((r) => setTimeout(r, 400)); // the board redraws first, then the message shows
     status(node, `Loaded the latest save of "${d.project}" (${new Date(disk.saved * 1000).toLocaleString()}), newer than the copy in this workflow.`);
+    return true;
   } catch (_) {}
 }

@@ -17,8 +17,9 @@ import re
 import numpy as np
 
 VOLUME_DB = -30.0  # under the voices (user, 2026-12-24, on the finished film with its music)
+PITCHED_DB = 22.0  # a sound this far above the shot's usual ones is not the place (see _calm_parts)
 HUM_KEEP = 0.25  # H3 puts mains hum into rooms; none at all sounds fake (user), so a quarter stays
-VERSION = 2  # another recipe joins the movie again
+VERSION = 3  # another recipe joins the movie again
 _EMPTY = "quiet natural ambience"  # what LC H3 Story writes for a place card without a sound
 _NOT_A_PLACE = re.compile(r"\s*(?:The only voice is the quoted line\.|Nobody speaks\.)\s*$")
 
@@ -110,6 +111,33 @@ def _hum_down(x: np.ndarray, sr: int) -> np.ndarray:
     return (y + HUM_KEEP * (x - y)).astype(np.float32)
 
 
+def _calm_parts(x: np.ndarray, sr: int) -> list:
+    """The stretches of a shot (1 s or longer) without a sound that has a pitch of its own: a meow, a voice, a ring, music.
+    Lonecat's meow was cut into the rain and came back all through the film (user, 2026-12-25). A tone the shot has all the
+    time is the place itself and stays. Measured peak over the shot's usual sound: rain, waves, a busy cafe and a clock up
+    to 18 dB, a meow, a scream and voices 33 to 43."""
+    from scipy.ndimage import median_filter
+
+    n, hop = 4096, sr // 20
+    if x.shape[1] < sr + n:
+        return []
+    win = np.lib.stride_tricks.sliding_window_view(x.mean(axis=0), n)[::hop] * np.hanning(n)
+    f = np.fft.rfftfreq(n, 1 / sr)
+    p = 10 * np.log10(np.abs(np.fft.rfft(win)[:, (f >= 200) & (f <= 3000)]) ** 2 + 1e-14)
+    usual = np.median(p, axis=0)
+    peak = (p - median_filter(p, size=(1, 31)) - np.maximum(usual - median_filter(usual, size=31), 0)).max(axis=1)
+    edge = int(0.15 * sr)  # it starts and fades a little outside the frames that show it
+    parts, a = [], 0
+    for k in np.flatnonzero(peak > PITCHED_DB):
+        b = max(0, k * hop - edge)
+        if b - a >= sr:
+            parts.append(x[:, a:b])
+        a = max(a, k * hop + n + edge)
+    if not a:
+        return [x]
+    return parts + ([x[:, a:]] if x.shape[1] - a >= sr else [])
+
+
 def _same_tone(cut: list, sr: int) -> list:
     """Every piece gets the tone of their average (1/3 octave wide, 12 dB at most). Rain pieces jumped up to 12 dB in the
     highs where they met, and that was heard as a cut (user, 2026-12-24)."""
@@ -167,7 +195,7 @@ def _bed(shots: list, n: int, sr: int) -> np.ndarray:
         e = 20 * np.log10(_levels(x, sr, 0.25))
         swing.append(float(np.percentile(e, 90) - np.percentile(e, 10)))
     k = int(np.argmin(swing))
-    if swing[k] > 8.0:  # even its calmest shot rises and falls: that is the sound
+    if swing[k] > 8.0 and shots[k].shape[1] >= 2 * sr:  # even its calmest shot rises and falls: that is the sound
         return _whole(shots[k], n, sr)
     out = _pieces(shots, n, sr)
     return out / _steady(out, sr)
@@ -243,19 +271,21 @@ class Mixer:
         self.level = voice * 10 ** (setting(folder)["db"] / 20)
         clean = {i: _hum_down(sound[i], sr) for ks in quiet.values() for i in ks}
         self.hum = {i: clean[i] for i in clean}
+        calm = {name: [c for i in ks for c in _calm_parts(clean[i], sr)] for name, ks in quiet.items()}
         self.source, shared = {}, {}
         for name in words:  # no quiet shot of its own: the place that names the same sound lends its own
-            lend = name if quiet.get(name) else next((o for o in quiet if words[o] & words[name]), None)
+            lend = name if calm.get(name) else next((o for o in quiet if calm[o] and words[o] & words[name]), None)
             if lend is not None:
-                self.source[name] = shared.setdefault(lend, [clean[i] for i in quiet[lend]])  # one list = one unbroken background
-        for ks in quiet.values():
-            for i in ks:
+                self.source[name] = shared.setdefault(lend, calm[lend])  # one list = one unbroken background
+        for name, ks in quiet.items():
+            for i in ks if name in self.source else []:
                 self.gain[i] = min(1.0, 0.6 * self.level / _steady(clean[i], sr))
                 self.share[i] = min(0.6, self.gain[i] * _steady(clean[i], sr) / self.level)  # of the background, its own part
         bare = [n for n in words if n not in self.source and any(self.place[i] == n and self.keep.get(i) for i in self.place)]
         if bare:
             self.note = ("⚠️ No background sound for " + ", ".join(f'"{n or "shots without a place"}"' for n in bare)
-                         + ": it needs one shot there without a recorded line. Its sound stays as it was.")
+                         + (": every quiet shot there has other sounds in it (an animal, a voice, music)." if any(quiet.get(n) for n in bare) else
+                            ": it needs one shot there without a recorded line.") + " Its sound stays as it was.")
 
     def clean(self, i: int, aud: np.ndarray) -> np.ndarray:
         if not self.on or not aud.shape[1]:

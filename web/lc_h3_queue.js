@@ -118,6 +118,13 @@ export async function pendingShotIds() {
   }
 }
 
+/** The segments the shot jobs in the queue redo (↻), the running one too */
+export async function queuedRedos(project) {
+  const q = await rawQueue();
+  return [...q.running, ...q.pending].filter((it) => projectsOf(it[2]).includes(project))
+    .flatMap((it) => Object.values(it[2] || {}).filter((n) => MAKERS.has(n?.class_type) && n.inputs?.make === "redo").map((n) => Number(n.inputs.index)));
+}
+
 /** Did job `id` make shots? Read from the queue or the history (null when it can't be told) */
 export async function isShotJob(id) {
   if (!id) return null;

@@ -297,6 +297,38 @@ def _is_pano_pic(place: dict) -> bool:
         return False
 
 
+def checked_people(shot: dict, names: list) -> list | None:
+    """The cast checked on the shot card, in cast order ([] = an empty shot). None: a card from before the checks, where
+    the subject and the names in the action decide."""
+    raw = shot.get("people")
+    if not isinstance(raw, list) or isinstance(shot.get("listen"), dict):
+        return None
+    here = [n for n in names if n in raw]
+    return here if here or not raw else None  # everyone checked has left the cast: the old way
+
+
+def with_people(story: dict) -> dict:
+    """The checks written as the subject everything else reads: nobody, one person, or everyone (= the ones checked). An
+    over-the-shoulder shot of two keeps one: who faces the camera."""
+    names = _names(story)
+    shots = []
+    for s in story.get("shots") or []:
+        here = checked_people(s, names) if isinstance(s, dict) else None
+        if here is not None:
+            if len(here) < 2:
+                subject = here[0] if here else NOBODY
+            elif s.get("framing") == "over the shoulder":
+                said = " ".join(str(s.get(k) or "") for k in ("action", "after"))
+                talks = _who_says(s.get("speaker"))[0]
+                subject = (s.get("subject") if s.get("subject") in here else talks if talks in here
+                           else next((n for n in here if re.search(rf"\b{re.escape(n)}\b", said, re.I)), here[0]))
+            else:
+                subject = "everyone"
+            s = {**s, "people": here, "subject": subject}
+        shots.append(s)
+    return {**story, "shots": shots}
+
+
 def _with_auto_views(story: dict) -> dict:
     """Every cut gets a background: a close cut with no 🌐 angle of its own, in a place with a 360 panorama, gets one.
     Across from a person who already has an angle (two people at a table) it is the reverse angle (+180), else the way
@@ -366,6 +398,12 @@ def inherit_rolls(story: dict) -> dict:
     return {**story, "shots": out}
 
 
+def shot_label(shots: list, i: int) -> str:
+    """The number shot i (from 1) goes by on screen: a listener's shot is 13a, so the shots after it keep theirs."""
+    ear = [k > 0 and isinstance(s, dict) and bool(s.get("listen")) for k, s in enumerate(shots[:i])]
+    return f"{ear.count(False)}{'a' if ear and ear[-1] else ''}"
+
+
 def inherit_listens(story: dict, max_s: float = 20.0) -> dict:
     """👂 A listener's card follows its speaker's shot: the same recorded line at the same second (heard, not said by
     them), the same place and length, so the movie can cut to them in the middle of the line. shot["listen"] = {"of":
@@ -376,8 +414,6 @@ def inherit_listens(story: dict, max_s: float = 20.0) -> dict:
     for k, s in enumerate(shots):
         li = s.get("listen") if isinstance(s, dict) else None
         if not isinstance(li, dict):
-            if isinstance(s, dict) and k and s.get("join") == "roll" and isinstance(out[k - 1], dict) and out[k - 1].get("_listen"):
-                s = {**s, "join": "cut", "_roll_after_listen": True}  # the listener's shot is trimmed in the join
             out.append(s)
             continue
         up = shots[k - 1] if k and isinstance(shots[k - 1], dict) else {}
@@ -488,9 +524,14 @@ def _across(shot: dict, names: list, who: str) -> str:
     """The other person of a two-shot or an over-the-shoulder shot: who speaks to them, else who the shot names, else the
     next cast card. The next card alone put Parka's back in a shot of Nova talking to Daniel (2026-12-24, 2 of 2)."""
     speaker = _who_says(shot.get("speaker"))[0]
+    said = " ".join(str(shot.get(k) or "") for k in ("action", "after", "line"))
+    here = checked_people(shot, names)
+    if here is not None:
+        names = here
+        if speaker not in here:
+            speaker = ""
     if speaker in names and speaker != who:
         return speaker
-    said = " ".join(str(shot.get(k) or "") for k in ("action", "after", "line"))
     rest = [n for n in names if n != who]
     return next((n for n in rest if re.search(rf"\b{re.escape(n)}\b", said, re.I)), rest[0] if rest else "")
 
@@ -506,11 +547,14 @@ def _framing(shot: dict, names: list) -> tuple:
     who = shot.get("subject") if shot.get("subject") in names else "everyone"
     if who == "everyone" and len(names) == 1:
         who = names[0]
+    checked = checked_people(shot, names) or []
     text = " ".join(str(shot.get(k) or "") for k in ("action", "speaker", "after"))
     here = [n for n in names if re.search(rf"\b{re.escape(n)}\b", text, re.I)] or names
     group = "both of them" if len(here) == 2 else "all of them" if len(here) > 2 else (here[0] if here else "the scene")
     if who == "everyone":
         subj, focus = group, group
+        if len(checked) > 1:  # by name: "all of them" says nothing about who
+            subj = focus = ", ".join(checked[:-1]) + " and " + checked[-1]
     else:
         subj, focus = who, who
     other = _across(shot, names, who) or "the other person"
@@ -525,6 +569,11 @@ def _framing(shot: dict, names: list) -> tuple:
         "from behind": f"a shot from behind {subj}",
         "custom": "",
     }.get(kind, f"a wide shot of {subj}")
+    if len(checked) > 1 and who == "everyone":
+        words = {"close-up": f"a close-up of {subj}, their heads and shoulders in the frame and clear space above their heads",
+                 "extreme close-up": f"an extreme close-up of the faces of {subj}"}.get(kind, words)
+    elif len(checked) == 1 and kind == "two-shot":
+        words = f"a medium shot of {subj}, framed from the waist up"  # nobody else is checked
     return words, focus
 
 
@@ -563,10 +612,13 @@ def _auto_beats(shot: dict, span: float, names: list) -> list:
         step = max(0.6, (t_line if line else span - 0.6) / len(action))
         for k, a in enumerate(action):
             beats.append((round(k * step, 2), _beat(a)))
+    if shot.get("_hearers"):
+        beats[:1] = [(0.0, shot["_hearers"] + (" " + beats[0][1][:1].upper() + beats[0][1][1:] if beats else ""))]
     if line:
-        t_line = max(t_line, beats[-1][0] + 0.6) if beats else t_line
+        t_line = max(t_line, beats[-1][0] + 0.6) if action else t_line
+        kind = f", in a {shot['_vo_kind']}'s voice" if shot.get("_vo_kind") else ""
         # MiniMax's guide: "says in an off-screen voiceover", then the lips stay closed (Segment adds that sentence)
-        beats.append((round(t_line, 2), f"{speaker or 'Someone'} says{' in an off-screen voiceover' if vo else ''}: \"{line}\""))
+        beats.append((round(t_line, 2), f"{speaker or 'Someone'} says{' in an off-screen voiceover' + kind if vo else ''}: \"{line}\""))
     if after:
         t_after = (t_line + say_s + 0.3) if line else (beats[-1][0] + 0.8 if beats else 0.0)
         beats.append((round(min(t_after, max(0.0, span - 0.4)), 2), _beat(after)))
@@ -578,6 +630,50 @@ def _auto_beats(shot: dict, span: float, names: list) -> list:
     if not beats:
         beats.append((0.0, "The moment holds: small natural movement only."))
     return beats
+
+
+_VO_VOICE = re.compile(r", in a (?:woman|man|girl|boy)'s voice(?=:)")
+
+
+def _vo_kind(shot: dict, style: str, cast: list) -> str:
+    """Whose kind of voice a voiceover is, when the shot doesn't describe who speaks: H3 only had a name, and Parka's
+    "Cut!" came out as a man (Oh Come On shot 22, 2026-12-25). A recorded line is heard as it is."""
+    who, vo = _who_says(shot.get("speaker"))
+    kind = next((c.get("who") for c in cast or [] if isinstance(c, dict) and str(c.get("name") or "").strip() == who), "")
+    return kind if vo and not _rec(shot) and kind in ("woman", "man", "girl", "boy") and f"{who}: " not in str(style or "") else ""
+
+
+_HEARS = r"[^.\n]*? listens?, (?:her|his|their) lips closed[^.\n]*\. "
+_HEARS_ALONE = re.compile(r"At \d+\.\d+ seconds, " + _HEARS + r"(?=At \d)")
+_HEARS_FIRST = re.compile(r"(?<= seconds, )" + _HEARS)
+
+
+def _vo_plain(prompt) -> str:
+    """A shot's text without what a voiceover adds by itself: a take made before that was added is not "changed"."""
+    text = _HEARS_FIRST.sub("", _HEARS_ALONE.sub("", _VO_VOICE.sub("", str(prompt or ""))))
+    return re.sub(r"(?<= seconds, )[a-z]", lambda m: m.group(0).upper(), text)  # the beat after it got a capital
+
+
+def _hearers(shot: dict, here, names: list, cast: list) -> str:
+    """Someone off screen talks: the people in the picture listen with their lips closed. H3 gave Parka's recorded line to
+    Nova, who turned around and mouthed it (Oh Come On shot 22, 2026-12-25); the 👂 card always said it and held."""
+    who, vo = _who_says(shot.get("speaker"))
+    said = " ".join(str(shot.get(k) or "") for k in ("action", "after"))
+    if not vo or not _clean_line(shot.get("line")) or shot.get("subject") == NOBODY or shot.get("_listen") \
+            or re.search(r"\blips\b|\blisten", said, re.I):
+        return ""
+    seen = list(here) if here else [shot["subject"]] if shot.get("subject") in names else \
+        [n for n in names if re.search(rf"\b{re.escape(n)}\b", said, re.I)]
+    if not seen or who in seen:  # their own voiceover: the guide's sentence about the speaker's lips covers it
+        return ""
+    if len(seen) == 1:
+        kind = next((c.get("who") for c in cast or [] if isinstance(c, dict) and str(c.get("name") or "").strip() == seen[0]), "")
+        their = "her" if kind in ("woman", "girl") else "his" if kind in ("man", "boy") else "their"
+        return f"{seen[0]} listens, {their} lips closed."
+    text = f"{', '.join(seen[:-1])} and {seen[-1]} listen, their lips closed"
+    if shot.get("framing") == "over the shoulder" and shot.get("subject") in seen and len(seen) == 2:
+        text += f", and {next(n for n in seen if n != shot['subject'])} stays turned to {shot['subject']}"
+    return text + "."
 
 
 def _typed_beats(text: str) -> list:
@@ -718,7 +814,8 @@ def _shot_text(story: dict, shot: dict, place: dict | None, span: float, offset:
         cam += behind
     if cam and shot.get("_seated") and not behind:
         cam += f", {focus} sitting {shot['_seated']}"
-    if cam and focus == "both of them" and (frame_shot or shot).get("framing") in ("side view", "two-shot") and not re.search(
+    two = focus == "both of them" or (len(checked_people(frame_shot or shot, names) or []) == 2 and focus not in names)
+    if cam and two and (frame_shot or shot).get("framing") in ("side view", "two-shot") and not re.search(
             r"\b(look\w*|gaz\w+|star(?:e|es|ing)|watch\w*|glanc\w+|eyes?|fac(?:e|es|ing)|turn\w*|camera)\b", str(shot.get("action") or ""), re.I):
         cam += ", their eyes on each other"
     move = MOVES.get(shot.get("move") or "still", "").format(who=focus)
@@ -794,7 +891,7 @@ def _split_line(t: float, beat: str, room: float) -> list:
     if len(says) < 2:
         return [(t, beat)]
     head = beat[:m.start()]
-    who = re.search(r"([A-Z][\w'-]*(?: [a-z][\w'-]*)?) says( in an off-screen voiceover)?\b", head)
+    who = re.search(r"([A-Z][\w'-]*(?: [a-z][\w'-]*)?) says( in an off-screen voiceover(?:, in a \w+'s voice(?=:))?)?\b", head)
     again = f"{who.group(1)} says{who.group(2) or ''}: " if who else head
     out = []
     for k, w in enumerate(says):
@@ -899,6 +996,17 @@ def _shot_key(s: dict):
     return ("#", int(s.get("index") or 0))
 
 
+def _said_to_h3(prompt, names) -> str:
+    """A shot's saved text without the people it doesn't name: with nobody ticked it describes the whole cast, and the
+    Segment leaves those people out (_style_cast). An edit to Daniel is no change in a shot he isn't in (2026-12-25)."""
+    # a voiceover take made before the voice was named is no change either: only ↻ makes it again
+    style, gap, action = _vo_plain(prompt).partition("\n\n")
+    here = {n for n in names if re.search(rf"\b{re.escape(n)}\b", action, re.I)}
+    if not here:
+        return str(prompt or "")  # nobody named: anyone could be in it, so everyone counts
+    return "; ".join(x for x in style.split("; ") if not any(x.startswith(n + ": ") for n in names if n not in here)) + gap + action
+
+
 def changed_since_made(folder: str, disk: dict, now: dict | None = None) -> set:
     """Segment numbers (of the saved plan) whose take was made from other text or pictures than the cards have now
     (`now`: a fresh plan of the cards on screen; else the saved plan itself). A take made after the plan was saved
@@ -913,6 +1021,9 @@ def changed_since_made(folder: str, disk: dict, now: dict | None = None) -> set:
         plan_t = os.path.getmtime(os.path.join(folder, "plan.json"))
     except OSError:
         plan_t = 0
+    from .lc_h3_segment import _cast_names
+
+    names = set(_cast_names(disk)) | set(_cast_names(now or disk))
     out = set()
     size = project_size(folder)
     for k, s in enumerate(disk.get("shots", []), start=1):
@@ -948,7 +1059,10 @@ def changed_since_made(folder: str, disk: dict, now: dict | None = None) -> set:
         if "action" in made:
             differs = made["action"] != c.get("action") or made["start_frame"] != (c.get("start_frame") or None)
         else:
-            differs = made.get("prompt") != c.get("prompt") or (made.get("sig") is not None and made["sig"] != c.get("sig", ""))
+            differs = _vo_plain(made.get("prompt")) != _vo_plain(c.get("prompt"))
+            if differs and c.get("mode") != "CONTINUE":  # a keep-rolling shot also carries whoever was in the shots before it
+                differs = _said_to_h3(made.get("prompt"), names) != _said_to_h3(c.get("prompt"), names)
+            differs = differs or (made.get("sig") is not None and made["sig"] != c.get("sig", ""))
         if differs:
             out.add(k)
     # a cut back to an earlier setup opens on that shot's first frame: when that shot was made again since, so is this
@@ -979,6 +1093,8 @@ def _one_person(shot: dict, names: list) -> dict:
     pictures and the background all hang on the subject (Coffee Date shot 3: Anika's close-up on "everyone" lost
     "seated at the table" and stood up, the Nova cut set to Nova never did)."""
     if (shot.get("framing") or "wide shot") not in TIGHT or shot.get("subject") in names or shot.get("subject") == NOBODY:
+        return shot
+    if checked_people(shot, names) is not None:
         return shot
     text = " ".join(str(shot.get(k) or "") for k in ("action", "speaker", "after"))
     here = [n for n in names if re.search(rf"\b{re.escape(n)}\b", text, re.I)]
@@ -1117,12 +1233,13 @@ def _count_pictures(story: dict, plan: dict, previews: list) -> None:
         refs = {"pictures": [x for x in items if x["kind"] == "image"], "audios": [x for x in items if x["kind"] == "audio"]}
         names = _cast_names(plan)
         one_place = len({g for g in _place_groups(plan) if g is not None}) <= 1
-        most = {}
+        most, left_out = {}, {}
         for seg in plan["shots"]:
             if seg["mode"] == "CONTINUE":
                 continue
             sub = _shot_refs(refs, seg, seg.get("style") or plan.get("style", ""), names, one_place)
             most[seg["shot"]] = max(most.get(seg["shot"], 0), len((sub or {}).get("pictures", [])))
+            left_out[seg["shot"]] = max(left_out.get(seg["shot"], 0), (sub or {}).get("left_out", 0))
     except Exception as e:  # a count is never worth stopping a save
         print(f"[LC H3] Story: the picture count was skipped ({type(e).__name__}: {e})")
         return
@@ -1131,16 +1248,19 @@ def _count_pictures(story: dict, plan: dict, previews: list) -> None:
         if n is None:
             continue
         p["pictures"], p["pictures_max"] = n, MAX_PICTURES
+        if left_out.get(p["shot"]):
+            p["pictures_left_out"] = left_out[p["shot"]]
         if n > MAX_PICTURES:
-            w = (f"⚠️ {n} reference pictures go into this shot. H3 is built for {MAX_PICTURES}: fewer people in the shot, "
-                 "or RefMods with fewer angles, hold better.")
+            w = (f"⚠️ {n} reference pictures go into this shot. H3 is built for {MAX_PICTURES}: fewer people "
+                 "or props in the shot hold better.")
             p["warnings"].append(w)
-            plan["warnings"].append(f"Shot {p['shot']}: {w}")
+            plan["warnings"].append(f"Shot {p.get('label', p['shot'])}: {w}")
 
 
 def build_plan(story: dict, max_s: float = 20.0) -> tuple:
     """story -> (plan for LC H3 Segment, per-shot preview list, warnings)."""
-    story = inherit_listens(story, max(5.0, float(max_s)))  # 👂 before the rolls: a roll after a listener is a cut
+    story = with_people(story)
+    story = inherit_listens(story, max(5.0, float(max_s)))  # 👂 before the rolls: a shot can keep rolling out of the listener's
     story = inherit_rolls(story)  # a keep-rolling card takes the framing and place of the cut before it
     story = {**story, "shots": [_one_person(s, _names(story)) if isinstance(s, dict) else s for s in story.get("shots") or []]}
     story = _with_auto_views(story)
@@ -1161,7 +1281,7 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
                                       if _pic_file(c.get("picture")) or str(c.get("refmod") or "").strip() else c.get("look"))
                for c in cast}
 
-    def style_for(worn: dict, tight: bool = False, nobody: bool = False) -> str:
+    def style_for(worn: dict, tight: bool = False, nobody: bool = False, only: list | None = None) -> str:
         """The cast line; a person in an outfit gets "wearing <outfit>" after their look. tight: a close-up or medium
         shot, so the clothes that can't be in frame are left out. nobody: an empty shot, the visual style only (the
         cast's looks would put them in the frame)."""
@@ -1169,6 +1289,8 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
         bits = ["No people are in this shot"] if nobody else []
         for c in ([] if nobody else cast):
             nm = c["name"].strip()
+            if only is not None and nm not in only:  # not checked on this shot: their look would put them in it
+                continue
             o = worn.get(nm)
             if o and (o["picture"] or o.get("refmod")):
                 # the outfit picture shows the clothes: no clothing words (they beat the picture and pull close-ups wide)
@@ -1263,15 +1385,18 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
             if o:
                 worn[nm] = o
         empty = shot.get("subject") == NOBODY
-        shot_style = style_for(worn, (shot.get("framing") or "wide shot") in TIGHT, empty)
+        here = checked_people(shot, names)
+        shot_style = style_for(worn, (shot.get("framing") or "wide shot") in TIGHT, empty, here or None)
         if shot.get("_listen") and shot.get("framing") != "over the shoulder":
             # described, the speaker's face showed up at the edge of the listener's close-up (4 of 4, gone 4 of 4 without)
             shot_style = "; ".join(b for b in shot_style.split("; ") if not b.startswith(shot["_listen"]["who"] + ": "))
+        heard = (shots[i - 2].get("_listen") or {}).get("who") if roll else ""
+        if heard and shot.get("framing") != "over the shoulder" and heard not in (here or []) and shot.get("speaker") != heard \
+                and not re.search(rf"\b{re.escape(heard)}\b", said, re.I):  # rolling on from the listener: the same words stay out
+            shot_style = "; ".join(b for b in shot_style.split("; ") if not b.startswith(heard + ": "))
         if shot.get("_listen_lost"):
             sw.append("🛑 👂 This listener's shot has to come right after a shot with a recorded line 🎙 that someone else says on camera. "
                       "Move it back, or remove it.")
-        if shot.get("_roll_after_listen"):
-            sw.append("⚠️ A shot can't keep rolling out of a 👂 listener's shot: it is made as a cut.")
         line = _clean_line(shot.get("line"))
         if empty:
             if line and not _who_says(shot.get("speaker"))[1]:
@@ -1279,6 +1404,16 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
             named = [n for n in names if re.search(rf"\b{re.escape(n)}\b", said, re.I)]
             if named:
                 sw.append(f"⚠️ Nobody is in this shot, but it names {', '.join(named)}: H3 may put them in. Leave them out of the action.")
+        if here:
+            out = [n for n in names if n not in here and re.search(rf"\b{re.escape(n)}\b", said, re.I)]
+            if out:
+                sw.append(f"⚠️ The action names {', '.join(out)}, not checked in this shot: H3 gets no picture of them and may make "
+                          "somebody up. Check them, or leave them out of the action.")
+            talks, vo = _who_says(shot.get("speaker"))
+            if line and not vo and talks in names and talks not in here:
+                sw.append(f"🛑 {talks} says the line but isn't checked in this shot. Check them, or pick {talks} (V.O.).")
+            if len(here) < 2 and (shot.get("framing") or "") in ("two-shot", "over the shoulder"):
+                sw.append(f"⚠️ A {shot['framing']} needs two people: only {here[0]} is checked.".replace("A over", "An over"))
         if _rec(shot) and not line:
             sw.append("🛑 This shot has a recorded line 🎙 but no words in the line box: type what the clip says.")
         if line and not (shot.get("speaker") or len(names) == 1):
@@ -1293,6 +1428,8 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
                           "table\" (or \"at the person across from her\") instead.")
         sec, lw = _shot_seconds(shot, max_s)
         sw += lw
+        shot = {**shot, "_vo_kind": _vo_kind(shot, shot_style, story.get("cast")),
+                "_hearers": _hearers(shot, here, names, story.get("cast"))}
         typed = _typed_beats(str(shot.get("action") or ""))
         beats_all = typed or _auto_beats(shot, sec, names)
         if sec > max_s + 0.01:
@@ -1334,12 +1471,16 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
                 seg["tight"] = True  # Segment leaves the clothes out of frame out of the picture notes too
             if (shot.get("framing") or "wide shot") in TIGHT and shot.get("subject") in names:
                 seg["subject"] = shot["subject"]  # Segment sends this one person's pictures only (others named stay words)
+            if here and not ((shot.get("framing") or "wide shot") in TIGHT and shot.get("subject") in names):
+                seg["people"] = list(here)  # Segment sends exactly the people checked, whatever the action names
             if empty:
                 seg["subject"] = NOBODY  # Segment sends no faces, voices or memory of the cast
             if _shot_view(shot, place):  # the shot's own angle out of the place's 360 panorama replaces the room picture
                 seg["view_name"] = _view_name(place, shot)
             name_of = _namer(story)
             seg["sig"] = _sig(story, seg, shot, place, name_of)
+            if seg.get("people"):
+                seg["sig"] += "|people:" + ",".join(seg["people"])
             loras = shot_loras(shot)
             for x in loras:
                 if not _has_lora(x["lora"]):
@@ -1356,8 +1497,16 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
                 seg["style"] = shot_style
             setup = (str(place.get("name")) if place else "", shot.get("framing") or "wide shot", shot.get("subject") or "everyone")
             subj = shot.get("subject") or "everyone"
+            if here and len(here) > 1 and len(here) < len(names) and subj == "everyone":
+                setup = (*setup[:2], "+".join(here))
+            if subj in names and setup[1] in ("over the shoulder", "two-shot"):
+                # the other person is in that frame too: Nova over Daniel's shoulder opened on Nova over Twin's, and Twin
+                # turned into Daniel in the first second (Oh Come On shot 14, 2026-12-24)
+                setup = (*setup, _across(shot, names, subj))
             who = set() if subj == NOBODY else set(names) if subj not in names else {subj}
-            if subj in names and (shot.get("framing") or "wide shot") not in TIGHT:
+            if here is not None:
+                who = set(here)
+            elif subj in names and (shot.get("framing") or "wide shot") not in TIGHT:
                 who |= {n for n in names if re.search(rf"\b{re.escape(n)}\b", said, re.I)}
             now = {"shot": i, "place": setup[0], "wide": (shot.get("framing") or "wide shot") not in TIGHT, "people": who,
                    "props": {p for p in prop_names if re.search(rf"\b{re.escape(p)}\b", said, re.I)},
@@ -1374,14 +1523,14 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
                 seg["sig"] += "|return:" + plan_shots[first_seg[setup] - 1]["sig"]
                 diff = _mismatch(seen[first_seg[setup]], now)
                 if diff:
-                    sw.append(f"⚠️ Mismatched reference: this shot opens on shot {seen[first_seg[setup]]['shot']}'s first frame, "
+                    sw.append(f"⚠️ Mismatched reference: this shot opens on shot {shot_label(shots, seen[first_seg[setup]]['shot'])}'s first frame, "
                               f"which shows {', '.join(diff)}. H3 copies that frame. Pin a start frame, or change the camera.")
             elif k == 0 and not cont and now["wide"]:
                 # a wide cut keeps the room from the place's first wide shot (its frame shows who wore what there)
                 room = next((s for s in seen.values() if s["place"] == now["place"] and s["wide"]), None)
                 diff = _mismatch(room, now, people=False) if room and room["shot"] != i else []
                 if diff:
-                    sw.append(f"⚠️ Mismatched reference: the room comes from shot {room['shot']}, which shows {', '.join(diff)}. "
+                    sw.append(f"⚠️ Mismatched reference: the room comes from shot {shot_label(shots, room['shot'])}, which shows {', '.join(diff)}. "
                               "The clothes can carry over. Pin a start frame, or give this scene its own place card.")
             if k == len(parts) - 1 and _pic_file(shot.get("end")):  # the shot lands on its end frame (storyboard)
                 seg["end_frame"] = _pic_file(shot.get("end"))
@@ -1389,6 +1538,8 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
                 first_seg.setdefault(setup, seg["index"])
             if not shot.get("_listen"):
                 seen[seg["index"]] = now
+            if shot_label(shots, i) != str(i):
+                seg["label"] = shot_label(shots, i)
             plan_shots.append(seg)
             segs.append({"index": seg["index"], "mode": seg["mode"], "seconds": round(frames / FPS, 2), "text": text,
                          "edited": bool(edited), "auto": auto_text if edited else ""})
@@ -1399,8 +1550,9 @@ def build_plan(story: dict, max_s: float = 20.0) -> tuple:
             else:
                 sw.append("🛑 👂 The line's shot is made in parts, so the movie can't cut to the listener: make both shots shorter.")
         previews.append({"shot": i, "seconds": sec, "segments": segs, "warnings": list(dict.fromkeys(sw)),
+                         **({"label": shot_label(shots, i)} if shot_label(shots, i) != str(i) else {}),
                          **({"listen": shot["_listen"]} if shot.get("_listen") else {})})
-        warnings += [f"Shot {i}: {w}" for w in dict.fromkeys(sw)]
+        warnings += [f"Shot {shot_label(shots, i)}: {w}" for w in dict.fromkeys(sw)]
     plan = {"version": 1, "source": "story", "project": str(story.get("project") or "untitled").strip() or "untitled",
             "story": cast_story, "style": style, "fps": FPS, "segment_s": round(snap_frames(DEFAULT_SECONDS) / FPS, 3),
             "overlap_s": round(ovl_s, 3), "segment_frames": snap_frames(DEFAULT_SECONDS), "overlap_frames": OVERLAP_FRAMES,
@@ -1784,6 +1936,7 @@ def board(project: str, now: dict | None = None) -> dict:
     takes.migrate(folder, plan.get("shots", []))
     older = takes.counts(folder, plan.get("shots", []))
     edited = changed_since_made(folder, plan, now)
+    cuts = takes.trims(folder, len(plan.get("shots", [])))
     for k, s in enumerate(plan.get("shots", []), start=1):
         made = _is_done(folder, k)
         changed = k in edited
@@ -1800,13 +1953,18 @@ def board(project: str, now: dict | None = None) -> dict:
                 broken = False
         used, left_out = take_used(_take_meta(folder, k)) if made else ([], [])
         seg = {"index": k, "takes": older.get(k, 0) + (1 if made else 0), "used": used, "left_out": left_out, "left_out_text": left_out_words(left_out), "part": s.get("part", 1), "made": made, "changed": changed, "locked": bool(s.get("locked")),
-               "mode": s.get("mode"), "broken": broken,
+               "mode": s.get("mode"), "broken": broken, "opens_on": 0 if s.get("start_frame") else int(s.get("return_to") or 0),
                "seconds": round(s.get("frames", 0) / FPS, 2), "thumb": rel(th) if th else None,
                # the part the movie uses: a keep-rolling take's file opens on the shot before's last 1.6 s
                "video": rel(_seg_path(folder, k, "_part.mp4")) if made else None}
+        if made:
+            seg["trim"], seg["cant_cut"] = cuts.get(k), takes.trim_blocks(folder, plan["shots"], k)
         shots.setdefault(s.get("shot_id") or f"s{k}", {"shot_id": s.get("shot_id"), "shot": s.get("shot", k), "segments": []})["segments"].append(seg)
     full = os.path.join(folder, f"{os.path.basename(folder)}.mp4")
-    return {"shots": list(shots.values()), "movie": rel(full) if os.path.exists(full) else None}
+    from .lc_h3_segment import MAKING
+
+    making = dict(MAKING) if MAKING.get("project") == project else None
+    return {"shots": list(shots.values()), "movie": rel(full) if os.path.exists(full) else None, "making": making}
 
 
 def set_lock(project: str, shot_id: str, locked: bool) -> None:
@@ -1990,6 +2148,55 @@ def _transcript_of(audio_path: str) -> tuple:
     return who, " ".join(parts).strip()
 
 
+def _line_stem(name: str) -> str:
+    """The name pick_line gives its copy of a clip: "Oh Come On_cue_00012.flac" -> "line_Oh_Come_On_cue_00012"."""
+    return "line_" + re.sub(r"[^A-Za-z0-9_-]", "_", os.path.splitext(os.path.basename(name))[0])[:60]
+
+
+def _clip_seconds(path: str) -> float:
+    import av
+
+    try:
+        with av.open(path) as c:
+            return float(c.duration or 0) / av.time_base
+    except Exception:
+        return 0.0
+
+
+def _cue_sheet_lines(folder: str) -> dict:
+    """{cue file: {"speaker", "text", "seconds", "order"}} from the cue sheets Voice Studio saves (<name>_scene_00001.cues.json
+    next to cues/<name>_cue_00001.flac). The files count on over the scenes, so a number alone can't tell the cue: a
+    sheet is laid on the run of files whose lengths all match its own. No match = no label, never a wrong one."""
+    out = {}
+    cues = os.path.join(folder, "cues")
+    if not os.path.isdir(cues):
+        return out
+    files = {}
+    for n in os.listdir(cues):
+        m = re.match(r"^(.*)_cue_(\d+)_?\.\w+$", n)
+        if m and n.lower().endswith(LINE_EXTS):
+            files.setdefault(m.group(1), []).append((int(m.group(2)), os.path.join(cues, n)))
+    sheets = [n for n in os.listdir(folder) if n.endswith(".cues.json")]
+    for base, got in files.items():
+        got = [(p, _clip_seconds(p)) for _, p in sorted(got)]
+        for n in sorted(x for x in sheets if re.match(re.escape(base) + r"_scene_\d+", x)):
+            try:
+                with open(os.path.join(folder, n), encoding="utf-8") as f:
+                    rows = json.load(f).get("cues") or []
+                want = [float(r["seconds"]) for r in rows]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+            hits = [a for a in range(len(got) - len(rows) + 1)
+                    if all(abs(got[a + k][1] - w) < 0.06 for k, w in enumerate(want))] if rows else []
+            hits = [a for a in hits if got[a][0] not in out] or hits
+            if not hits:
+                continue
+            for k, r in enumerate(rows):
+                out[os.path.normcase(os.path.abspath(got[hits[0] + k][0]))] = {
+                    "speaker": str(r.get("name") or ""), "text": str(r.get("words") or ""), "seconds": want[k], "order": (n, k)}
+    return out
+
+
 def list_line_files(project: str = "") -> list:
     """Clips you saved, newest first, with their transcript, for the 🎙 picker: the project's own folder first
     (SR Voice Studio saves there; renders in takes/ left out), then output/audio and below."""
@@ -2011,6 +2218,27 @@ def list_line_files(project: str = "") -> list:
 
     own = walk(project_dir(project), True) if str(project or "").strip() else []
     seen = {x["path"] for x in own}
+    # a cue goes by who says it and the words, in the order of the scene; the copies the shots use (shots/line_...) stay
+    # out of the list when the clip they came from is in it
+    known = _cue_sheet_lines(os.path.join(project_dir(project), "lines")) if own else {}
+    for x in own:
+        c = known.get(os.path.normcase(os.path.abspath(os.path.join(out_dir, x["path"]))))
+        if c:
+            x.update(speaker=x["speaker"] or c["speaker"], text=x["text"] or c["text"], seconds=c["seconds"], order=c["order"])
+    copy_of = {_line_stem(x["name"]): x for x in own if not x["name"].startswith("line_")}
+    keep = []
+    for x in own:
+        stem = re.sub(r"^(line_)+", "line_", os.path.splitext(x["name"])[0])  # line_line_...: a copy that was picked again
+        src = copy_of.get(stem) or copy_of.get(re.sub(r"_\d$", "", stem))
+        if x["name"].startswith("line_") and src:
+            src.setdefault("copies", []).append(x["name"])
+        else:
+            keep.append(x)
+    for x in keep:
+        x.setdefault("copies", []).append(_line_stem(x["name"]) + ".wav")
+    cues = sorted((x for x in keep if x.get("order")), key=lambda x: x["order"][1])
+    cues.sort(key=lambda x: x["order"][0], reverse=True)  # the newest scene first
+    own = cues + [x for x in keep if not x.get("order")]
     return (own + [x for x in walk(os.path.join(out_dir, "audio"), False) if x["path"] not in seen])[:500]
 
 
@@ -2089,6 +2317,9 @@ def pick_line(project: str, where: str, path: str) -> dict:
         name = f"{stem}_{k}.wav"
     write_wav(os.path.join(folder, name), wave, sr)
     who, words = _transcript_of(src)
+    if not words and os.path.basename(os.path.dirname(src)).lower() == "cues":  # Voice Studio's cue sheet knows it
+        c = _cue_sheet_lines(os.path.dirname(os.path.dirname(src))).get(os.path.normcase(os.path.abspath(src))) or {}
+        who, words = c.get("speaker", ""), c.get("text", "")
     return {"slot": {"type": "input", "subfolder": sub, "filename": name, "seconds": round(wave.shape[-1] / sr, 2)},
             "speaker": who, "text": words}
 
@@ -2273,6 +2504,43 @@ try:
         except Exception:
             return False
 
+    def _join_later(folder: str, wf=None) -> bool:
+        """Join the movie again in the background and tell the board when it's done: a long film takes minutes, the page
+        gives up on a request after one. False = nothing to join (a shot isn't made yet, or the movie is up to date)."""
+        import threading
+
+        from . import lc_h3_segment as seg, lc_h3_takes as takes
+
+        plan = takes._read(os.path.join(folder, "plan.json"))
+        n = len(plan.get("shots") or [])
+        if not n or not all(_is_done(folder, k) for k in range(1, n + 1)) or takes.movie_is_current(folder, plan):
+            return False
+
+        def work():
+            seg.JOIN_THREAD.background = True
+            problem = ""
+            try:
+                with seg._ONE_JOIN:
+                    if not takes.movie_is_current(folder, plan):  # the join before this one may have had it already
+                        takes.join_movie(folder, extra_pnginfo={"workflow": wf} if isinstance(wf, dict) else None)
+            except Exception as exc:
+                problem = str(exc)
+                print(f"[LC H3] The movie was not joined again: {exc}")
+            PromptServer.instance.send_sync("lc_h3_joined", {"project": os.path.basename(folder), "problem": problem})
+
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    @PromptServer.instance.routes.post("/lc_h3/story/join")
+    async def _join_route(request):
+        try:
+            body = await request.json()
+            if _making():  # the shot being made joins the movie when it's done
+                return web.json_response({"joining": False, "later": True})
+            return web.json_response({"joining": _join_later(project_dir(body.get("project", "")), body.get("workflow"))})
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+
     @PromptServer.instance.routes.get("/lc_h3/story/takes")
     async def _takes_route(request):
         try:
@@ -2301,15 +2569,21 @@ try:
             folder = project_dir(body.get("project", ""))
             wf = body.get("workflow")
 
-            def work():
-                k = takes.use_take(folder, body.get("shot_id", ""), int(body.get("part") or 1), int(body.get("take") or 0))
-                try:
-                    return k, bool(takes.join_movie(folder, extra_pnginfo={"workflow": wf} if isinstance(wf, dict) else None)), ""
-                except Exception as exc:  # the take is back: say what went wrong with the movie only
-                    return k, False, str(exc)
+            k = await asyncio.get_running_loop().run_in_executor(
+                None, takes.use_take, folder, body.get("shot_id", ""), int(body.get("part") or 1), int(body.get("take") or 0))
+            return web.json_response({"index": k, "joining": _join_later(folder, wf)})
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=400)
 
-            k, joined, problem = await asyncio.get_running_loop().run_in_executor(None, work)
-            return web.json_response({"index": k, "joined": joined, "problem": problem})
+    @PromptServer.instance.routes.post("/lc_h3/story/trim")
+    async def _trim_route(request):
+        """✂ Start scene here / End scene here: where the movie cuts into and out of a take. The player asks for the join when it closes."""
+        try:
+            from . import lc_h3_takes as takes
+
+            body = await request.json()
+            folder = project_dir(body.get("project", ""))
+            return web.json_response(takes.set_trim(folder, int(body.get("index") or 0), body.get("first"), body.get("end"), bool(body.get("whole"))))
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=400)
 

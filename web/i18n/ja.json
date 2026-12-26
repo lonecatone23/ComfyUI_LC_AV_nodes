@@ -1,4 +1,8 @@
 {
+ "Start scene here: the movie cuts into this shot at this frame. Nothing is made again, and the take keeps every frame.": "ここからシーン開始：映画はこのフレームでこのショットに切り替わります。作り直しはなく、テイクの全フレームが残ります。",
+ "End scene here: the movie cuts away from this shot after this frame. Nothing is made again, and the take keeps every frame.": "ここでシーン終了：映画はこのフレームの後で次に切り替わります。作り直しはなく、テイクの全フレームが残ります。",
+ "Use the whole shot again": "ショット全体に戻す",
+ "Play this shot. In the player: 📌 keeps a frame as the room anchor, ✂ sets where the scene starts and ends": "このショットを再生。プレーヤーで：📌 はフレームを部屋のアンカーとして保存、✂ はシーンの開始と終了を設定",
  "Reference pictures this shot sends to H3: people, outfits, the place, props. H3 is built for 9 at most, and fewer hold better.": "このショットが H3 に送る参照画像の数：人物、衣装、場所、小道具。H3 の上限は 9 枚で、少ないほど安定します。",
  "0 = what the wide shot shows, 90 = right side, -90 = left side, 180 = behind the camera": "0 = ワイドショットに映る方向、90 = 右側、-90 = 左側、180 = カメラの後ろ",
  "A 360 panorama of this place (2:1, e.g. 2048 x 1024). Each shot then aims its own camera angle in it.": "この場所の 360 パノラマ（2:1、例：2048 x 1024）。各ショットがその中で自分のカメラの向きを決めます。",
@@ -61,7 +65,6 @@
  "Type a short pitch: the model fills in the look, cast, places and shots once. After that it is all plain text you edit.": "短いあらすじを入力：モデルが look、キャスト、場所、ショットを一度だけ埋めます。その後はすべて自分で編集できる普通の文章です。",
  "Where this shot is": "このショットの場所",
  "Who says the line. (V.O.) = voiceover: heard off screen, lips closed": "誰がセリフを言うか。(V.O.) = ボイスオーバー：画面の外から聞こえ、唇は閉じたまま",
- "Who the shot is on. nobody: no people in it, the place alone (only a voiceover can speak)": "ショットが誰を映すか。nobody：人物なし、場所だけ（話せるのはボイスオーバーだけ）",
  "Who wears it": "誰が着るか",
  "Write this shot's lines by hand. What you save replaces the lines the cards build (Make still adds the people, pictures and sound); changes to the cards stop changing it until you go back to automatic.": "このショットの文章を手で書きます。保存した内容がカードの作る文章に置き換わります（人物、画像、音は Make が引き続き加えます）。自動に戻すまで、カードを変えてもこの文章は変わりません。",
  "cut: a new shot. keep rolling: no cut, the camera carries straight on from the shot before": "cut：新しいショット。keep rolling：カットなしで、前のショットからそのままカメラが続きます",
@@ -92,7 +95,6 @@
  "Start frame: {file}\nClick to change, or drop a picture here": "開始フレーム：{file}\nクリックで変更、またはここに画像をドロップ",
  "End frame: {file}\nClick to change, or drop a picture here": "終了フレーム：{file}\nクリックで変更、またはここに画像をドロップ",
  "Voice: {file}. Click to change.": "声：{file}。クリックで変更。",
- "{name}'s outfit from this shot on (blank = as before)": "このショットからの {name} の衣装（空欄 = 前と同じ）",
  "Keep rolling carries the camera straight on: the framing, the place, the 🌐 angle and the clothes come from shot {n} (who is in it stays yours: someone can walk in), and the opening frames are the shot before's last moment (no start frame or blocking). Change them on shot {n}, or make this a cut.": "Keep rolling はカメラをそのまま続けます：フレーミング、場所、🌐 角度、服はショット {n} から引き継がれ（誰が映るかは自由：人が入ってきてもよい）、冒頭のフレームは前のショットの最後の瞬間です（開始フレームやブロッキングはなし）。変えるならショット {n} で変えるか、ここをカットにします。",
  "Keep rolling uses the LoRAs of shot {n}: a new LoRA mid-roll jumps at the join. Change them on shot {n}, or make this a cut.": "Keep rolling はショット {n} の LoRA を使います。途中で新しい LoRA を入れると、つなぎ目で絵が飛びます。変えるならショット {n} で変えるか、ここをカットにします。",
  "Shot {n} opens exactly on this frame (its 🖼 start). A keep-rolling shot {n} becomes a cut, since rolling already starts from the end of this one.": "ショット {n} はちょうどこのフレームから始まります（その 🖼 開始フレーム）。keep rolling のショット {n} はカットになります。keep rolling はもともとこのショットの終わりから始まるためです。",
@@ -143,5 +145,16 @@
  "It's from an older version, so it was converted. The old story is kept as story_before_suite.json.": "古いバージョンのものなので変換しました。元のストーリーは story_before_suite.json に残っています。",
  "Missing files ({n}): {list}": "見つからないファイル（{n}）: {list}",
  "Not on this computer: {list}": "このパソコンにないもの: {list}",
- "Not imported: {why}": "読み込めませんでした: {why}"
+ "Not imported: {why}": "読み込めませんでした: {why}",
+ "Check who is in the shot. Only the people checked are sent to H3: their face, outfit and voice.": "このショットに誰がいるかをチェックします。チェックした人だけが H3 に送られます: 顔、服、声。",
+ "What {name} wears from this shot on. Add more under 👗 Outfits.": "このショットから {name} が着る服。👗 Outfits で追加できます。",
+ "Add a 👗 outfit picture on the cast card, or a card under 👗 Outfits.": "キャストカードに 👗 服の画像を追加するか、👗 Outfits にカードを追加します。",
+ "Over the shoulder: whose face we see. The other one is seen from behind.": "肩越し: 誰の顔が見えるか。もう一人は後ろ姿です。",
+ "No people in it, the place alone. Only a voiceover can speak.": "人物なし、場所だけ。話せるのはボイスオーバーだけです。",
+ "Who listens": "聞いている人",
+ "A listener's shot: pick who listens in the list above": "聞き手のショット: 上のリストで聞く人を選びます",
+ "RefMod angles left out so the shot fits H3's limit of 9. Faces, outfits, props and the place always stay.": "H3 の上限 9 枚に収めるために省いた RefMod のアングル数。顔、衣装、小道具、場所は必ず残ります。",
+ "Make a new 360 from the room picture?\nThe 360 on the card now is kept: ↶ brings it back.\nThe 360 prompt is written again.": "部屋の画像から新しい 360 を作りますか？\n今の 360 は残ります: ↶ で戻せます。\n360 プロンプトは書き直されます。",
+ "Write the 360's prompt by hand. ✨ on the 🌐 360 draws it from exactly these words.": "360 のプロンプトを自分で書きます。🌐 360 の ✨ はこの文章どおりに描きます。",
+ "Build it from the card again now and show exactly what the 360 is drawn from.": "カードから作り直し、360 を描く文章をそのまま表示します。"
 }

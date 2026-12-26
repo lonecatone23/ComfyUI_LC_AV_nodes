@@ -26,7 +26,7 @@ import folder_paths
 
 from .lc_h3_refs import frame_look, strip_clothes
 from .lc_h3_story import (TIGHT, wardrobe, _framing, _names, _one_clause, _pic_abs, _pic_file, _place, _shot_view, _story_path,
-                           _view_path, _with_auto_views, _write_json)
+                           _view_path, _with_auto_views, _write_json, checked_people, with_people)
 
 KINDS = ["cast card", "cast card + outfit", "cast outfit", "outfit", "place", "360 panorama", "prop"]
 SAVE_KINDS = ["from card", "cast card", "cast outfit", "outfit", "place", "360 panorama", "prop", "shot start", "shot end"]
@@ -150,6 +150,9 @@ def card_prompt(story: dict, kind: str, name: str, style: str = "") -> tuple:
     desc = str(p.get("description") or p.get("name") or "").strip().rstrip(".")
     if kind == "360 panorama":
         read = " ".join(str(p.get("pano_prompt") or "").split())
+        hand = " ".join(str(p.get("pano_edit") or "").split())
+        if hand:  # ✎ Edit on the card's 360 prompt: sent word for word
+            return hand + extra, p.get("name", "")
         if read:  # 🌐 360 from the room picture: LC Vision's reading of it, the whole place all the way round
             return (f"A 360 degree equirectangular panorama photo, taken from the middle of the place at seated eye level. "
                     f"{read} No people.{extra} Seamless 360 panorama, horizon level in the middle."), p.get("name", "")
@@ -373,6 +376,9 @@ def _present(story: dict, shot: dict) -> list:
     if shot.get("subject") == "nobody":  # an empty shot: the place only
         return []
     names = _names(story)
+    checked = checked_people(shot, names)
+    if checked is not None:
+        return [c for c in story.get("cast", []) if str(c.get("name") or "").strip() in checked]
     text = " ".join(str(shot.get(k) or "") for k in ("action", "speaker", "line", "after"))
     here = {n for n in names if re.search(rf"\b{re.escape(n)}\b", text, re.I)}
     here |= {str(b.get("name") or "").strip() for b in shot.get("boxes") or [] if str(b.get("name") or "").strip() in names}
@@ -488,7 +494,7 @@ def _worn_at(story: dict, n: int) -> dict:
 
 
 def shot_card(story: dict, shot_key: str, slot: str, width: int, height: int, style: str = "") -> dict:
-    story = _with_auto_views(story)
+    story = _with_auto_views(with_people(story))
     n, shot, place = _pick_shot(story, shot_key, slot)
     shots = _shot_list(story)
     names = _names(story)

@@ -20,6 +20,8 @@ seg_001_part.mp4 (for the final video), seg_001_tail.mp4 + seg_001_tail.wav
 
 from __future__ import annotations
 
+import threading
+import functools
 import hashlib
 import json
 import math
@@ -171,6 +173,24 @@ def _tell_ui(data: dict):
         from server import PromptServer
         # only the browser that queued this run: every open tab with the workflow would queue the next segment
         PromptServer.instance.send_sync("lc_h3_segment_saved", data, getattr(PromptServer.instance, "client_id", None))
+    except Exception:
+        pass
+
+
+MAKING = {}  # the shot LC H3 Make is on right now ({} = none): the board and the node show it, also after a page reload
+
+
+def _now_making(plan: dict, i: int, make: str, more: list) -> None:
+    """Make -> the browser: which shot it starts, by the number on its card, and how many come after it by themselves."""
+    shots = plan.get("shots") or []
+    folder, shot = project_dir(plan.get("project", "")), shots[i - 1]
+    todo = set(more) if make == "redo" else set(more) | {k for k in range(1, len(shots) + 1) if not _is_done(folder, k)}
+    MAKING.clear()
+    MAKING.update({"project": plan.get("project", ""), "index": i, "shot_id": shot.get("shot_id") or "",
+                   "label": str(shot.get("label") or shot.get("shot") or i), "left": len(todo - {i})})
+    try:
+        from server import PromptServer
+        PromptServer.instance.send_sync("lc_h3_making", dict(MAKING), getattr(PromptServer.instance, "client_id", None))
     except Exception:
         pass
 
@@ -1328,11 +1348,15 @@ def _shot_refs(refs: dict, shot: dict, style: str, genders: dict | None = None, 
         # too, and Anika turned into Nova halfway through her own close-up (2026-11-01)
         who = [shot["subject"]]
         solo = shot["subject"]
+    checked = shot.get("people") or []
+    if checked:  # LC H3 Story: the people checked on the card, whatever the action names
+        who = [n for n in cast if n in checked]
+        solo = checked[0] if len(checked) == 1 else None
     named_any = any(_mentions(action, n) for n in (genders or {}))
     # everyone the story names counts for the layout rule, pictures or not (Marco had none, so the café's walk-up
     # shot counted one person and lost its layout)
-    in_shot = len({n for n in (genders or {}) if _mentions(action, n)} | set(who))
-    if not who and not named_any and _PEOPLE.search(action):
+    in_shot = len(checked) or len({n for n in (genders or {}) if _mentions(action, n)} | set(who))
+    if not who and not checked and not named_any and _PEOPLE.search(action):
         who = cast
         # only "she" (or only "he"): the people of that sex, from the story's cast list ("Lonecat, a woman ...")
         she = bool(re.search(r"\b(she|her|hers)\b", action, re.I))
@@ -1413,6 +1437,13 @@ def _shot_refs(refs: dict, shot: dict, style: str, genders: dict | None = None, 
         # LC H3 Story marks tight framings (medium, close-up): a room picture pins H3 to its camera position, and a
         # close-up came out as a giant head pasted over the wide room (Coffee Date). The Place words still go in.
         sub["pictures"] = [{**q, "n": k + 1} for k, q in enumerate(q for q in sub["pictures"] if q["role"] not in ("setting", "layout"))]
+    from .lc_h3_refs import MAX_PICTURES
+
+    if len(sub["pictures"]) > MAX_PICTURES:
+        from .lc_h3_refmod import fit_angles
+        skip = fit_angles(sub["pictures"], action, MAX_PICTURES)
+        sub["left_out"] = len(skip)
+        sub["pictures"] = [{**q, "n": n + 1} for n, q in enumerate(q for k, q in enumerate(sub["pictures"]) if k not in skip)]
     sub["lock"] = [a for a in sub["audios"] if a["role"] == "line"]
     sub["audios"] = [{**a, "n": k + 1} for k, a in enumerate(a for a in sub["audios"] if a["role"] != "line")]
     if not quotes:
@@ -1471,6 +1502,12 @@ def _unsay_looks(style: str, story: str, cast: dict, tight: bool = False) -> str
             look = strip_clothes(look)
             label = re.findall(r"\bwearing ([^,;.]+)", d)
             wear = [label[-1].strip()] if label else []
+        elif any(p.get("refmod") for p in pics) and re.search(r"\bwearing [^;]", d):
+            # 🎴 the clothes named on the card stay: left out because the RefMod has body angles, a white shirt lit cool
+            # in them came out blue (Oh Come On, Daniel, 2026-12-25)
+            wear = [re.split(r"\bwearing ", d)[-1].strip(" ,.")]
+            if wear[0].lower() in look.lower():  # the look says them already
+                wear = []
         elif not (r.get("full body") or _CLOTHES.search(look)):  # the note names the clothes already
             wear = [w.strip() for w in re.split(r",|\band\b|\bwith\b|\bwearing\b|\bin\b(?=\s+an?\b)", d) if _CLOTHES.search(w)]
         if tight:  # a close-up or medium shot: the clothes that can't be in frame stay out
@@ -1609,6 +1646,9 @@ def _on_screen(plan: dict, i: int) -> list:
     if i < 2 or i > len(shots):
         return []
     prev = str(shots[i - 2].get("action") or "")
+    checked = shots[i - 2].get("people")
+    if checked:
+        return [n for n in _cast_names(plan) if n in checked]
     return [n for n in _cast_names(plan) if re.search(rf"\b{re.escape(n)}\b", prev, re.I)]
 
 
@@ -1625,7 +1665,9 @@ def _brings_people(plan: dict, i: int):
     if str(prev.get("subject") or "") == "nobody" or "No people are in this shot" in str(prev.get("style") or ""):
         return "all"
     names = list(_cast_names(plan))
-    said = lambda s: {n for n in names if re.search(rf"\b{re.escape(n)}\b", str(s.get("action") or ""), re.I)}
+    # a voiceover's speaker is heard, not seen: their name in front of the line doesn't bring them in
+    seen = lambda s, n: re.sub(rf"\b{re.escape(n)} {VO_SAYS}", "", str(s.get("action") or ""), flags=re.I)
+    said = lambda s: set(s["people"]) if s.get("people") else {n for n in names if re.search(rf"\b{re.escape(n)}\b", seen(s, n), re.I)}
     before = said(prev)
     new = said(me) - before
     return new if before and new else None
@@ -1744,6 +1786,8 @@ class LCH3Segment:
             return {"ui": {"text": [msg]}, "result": (b, b, b, b, msg, b)}
         if make == "redo" and i in _locked(folder0) and _is_done(folder0, i):
             raise ValueError(f"[LC H3] Segment {i} is locked 🔒. Unlock it on the Story board to make it again.")
+        if getattr(self, "making", None) is not None:  # LC H3 Make
+            _now_making(plan, i, make, self.making)
         if make == "redo" and _is_done(project_dir(plan["project"]), i):
             try:
                 with open(_seg_path(project_dir(plan["project"]), i, ".json"), encoding="utf-8") as f:
@@ -2046,7 +2090,15 @@ class LCH3Segment:
         line_notes, cut_lines = [], []
         for a in lock_lines:  # a recorded line the shot says: lock it in at its second
             at = _line_time(action, a.get("text", ""))
-            latent = _lock_line(latent, audio_vae, a["audio"], at)
+            sound = a["audio"]
+            if shot.get("listen") and a is lock_lines[-1]:
+                # 👂 nobody talks in the listener's shot once the line is over: held quiet to the end, or H3 says the
+                # line's last words again (Oh Come On 13a: a second "I always have.", 2026-12-25)
+                w = sound["waveform"]
+                rest = int((frame_count / FPS - at) * sound["sample_rate"]) + 1 - w.shape[-1]
+                if rest > 0:
+                    sound = {**sound, "waveform": torch.cat([w, torch.zeros(*w.shape[:-1], rest, dtype=w.dtype, device=w.device)], dim=-1)}
+            latent = _lock_line(latent, audio_vae, sound, at)
             locked.append(f"{a['name']} at {at:g} s")
             line_spans.append([round(at, 3), round(at + a["audio"]["waveform"].shape[-1] / float(a["audio"]["sample_rate"]), 3)])
             over = at + a["audio"]["waveform"].shape[-1] / float(a["audio"]["sample_rate"]) - frame_count / FPS
@@ -2361,7 +2413,8 @@ def _went_in(shot: dict, refs: dict | None, shot_refs: dict | None, lock_lines: 
             hit = False
         elif role in ("face", "full body", "outfit", "voice"):
             alone = shot.get("subject")
-            hit = _mentions(action, name) and alone in (None, "", "everyone", name) and (role != "voice" or speaks)
+            named = name in shot["people"] if shot.get("people") else _mentions(action, name)
+            hit = named and alone in (None, "", "everyone", name) and (role != "voice" or speaks)
             if role == "outfit" and "outfits" in shot:
                 hit = hit and m.get("id") in (shot.get("outfits") or [])
         elif role in ("setting", "layout"):
@@ -2539,7 +2592,7 @@ def _write_segment(segment: dict, frames_u8: np.ndarray, wave, sr: int, crf: int
         no = _takes.put_away(folder, i, segment, move=True, parked=True)
         return f"This shot was taken out of the story while it rendered. Its take is kept (take {no}) and comes back with the shot."
 
-    info = f"Saved segment {i} of {segment['count']} ({n - start} new frames) to {folder}"
+    info = f"Saved segment {i} of {segment['count']}{' = shot ' + segment['_shot_label'] if segment.get('_shot_label') else ''} ({n - start} new frames) to {folder}"
     if face and i > 1 and face.get("match") is None:
         info += (". No clear face of the main person to check (the clear face was someone else's)" if face.get("others", 0) >= MIN_FACE_FRAMES
                  else ". No clear face to check (seen from behind or too small)")
@@ -2676,6 +2729,18 @@ def _gray(frame: np.ndarray) -> np.ndarray:
     return frame[::8, ::8].astype(np.float32).mean(axis=2)
 
 
+_ONE_JOIN = threading.RLock()  # the board joins in the background: never two joins of the same files at once
+JOIN_THREAD = threading.local()  # .background: a join no run waits for, so it must not take a run's Stop for its own
+
+
+def _one_join(fn):
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        with _ONE_JOIN:
+            return fn(*args, **kwargs)
+    return run
+
+
 class LCH3Assemble:
     @classmethod
     def INPUT_TYPES(cls):
@@ -2705,6 +2770,7 @@ class LCH3Assemble:
     def IS_CHANGED(cls, **kwargs):
         return float("nan")
 
+    @_one_join
     def assemble(self, plan, blend_frames, seam_fade_ms, crf, after=None, version="normal", prompt=None, extra_pnginfo=None):
         folder = project_dir(plan["project"])
         segs = []
@@ -2762,8 +2828,11 @@ class LCH3Assemble:
             held_v, held_a, held_pre = None, None, 0  # the previous segment's last frames / audio, held back for blending
             listens = _listen_cuts(folder, plan, segs)  # {the listener's segment: (last frame of the speaker, first of the listener)}
             play_on = None
+            trims = _takes.trims(folder, len(segs))  # ✂ start scene here / end scene here
+            _takes.JOINED_WITH[os.path.realpath(folder)] = trims
             for k, seg in enumerate(segs):
-                comfy.model_management.throw_exception_if_processing_interrupted()
+                if not getattr(JOIN_THREAD, "background", False):
+                    comfy.model_management.throw_exception_if_processing_interrupted()
                 i = seg["index"]
                 full = _seg_path(folder, i, "_up.mp4" if up else ".mp4")
                 frames = (_read_mp4_frames(full, w, h) * 255.0).round().to(torch.uint8).numpy()
@@ -2771,8 +2840,21 @@ class LCH3Assemble:
                 nxt = segs[k + 1] if k + 1 < len(segs) else None
                 n, ovl = len(frames), int(seg.get("overlap_frames", 0))
                 if i in listens:
+                    said = _background.line_spans(folder, seg)
+                    if said:  # a take that says the line's last words again: only the speaker's own sound is wanted
+                        q0 = max(0, int((said[-1][1] + 0.05) * sr))
+                        aud[:, q0:] = 0.0
                     # 👂 the picture cuts to the listener in the middle of the line, the speaker's sound plays on
                     start = listens[i][1]
+                    if nxt is not None and nxt["mode"] == "CONTINUE":
+                        # the next shot carries on from this take's last frames, so it plays to its end: once the
+                        # speaker's sound is over, this take's own sound goes on
+                        at = int(round(start * spf)) + play_on.shape[1]
+                        if at < aud.shape[1]:
+                            d = min(int(sr * 0.1), play_on.shape[1], at)
+                            up_ = np.sin(np.linspace(0, np.pi / 2, d, dtype=np.float32))
+                            play_on = np.concatenate([play_on[:, :play_on.shape[1] - d],
+                                                      play_on[:, play_on.shape[1] - d:] * up_[::-1] + aud[:, at - d:at] * up_, aud[:, at:]], axis=1)
                     n = min(n, start + int(round(play_on.shape[1] / spf)))
                     joins.append((i, "CUT", state["written"]))
                     whole = play_on
@@ -2801,7 +2883,13 @@ class LCH3Assemble:
                         if m:
                             frames[ovl:ovl + m] = win[nb:]  # this segment's own array, read just above
                         ln = min(new_a.shape[1], held_a.shape[1])
-                        if any(str(x).startswith("recording at") for x in seg.get("locked_lines") or []):
+                        if k and segs[k - 1]["index"] in listens:
+                            # out of a listener's shot: H3's opening repeats what was said there, so it stays out
+                            audio_out.append(held_a)
+                            d = min(int(sr * 0.12), aud.shape[1] - int(round(ovl * spf)))
+                            o0 = int(round(ovl * spf))
+                            aud[:, o0:o0 + d] *= np.linspace(0, 1, d, dtype=np.float32) ** 2
+                        elif any(str(x).startswith("recording at") for x in seg.get("locked_lines") or []):
                             # lip sync: the opening is H3 saying the old ending again in its own timing; the old
                             # segment's sound is the real recording, so it plays on (a crossfade doubles a word)
                             audio_out.append(held_a)
@@ -2827,6 +2915,21 @@ class LCH3Assemble:
                 if nxt is not None and nxt["index"] in listens:
                     body_end = listens[nxt["index"]][0]
                     play_on = aud[:, int(round(body_end * spf)):int(round(n * spf))]
+                if i in trims and i not in listens:
+                    a, b = start, body_end
+                    if seg["mode"] != "CONTINUE" or k == 0:
+                        a = start + trims[i][0]
+                    if not keep and (nxt is None or nxt["index"] not in listens):
+                        b = min(body_end, start + trims[i][1])
+                    if b - a >= 6:
+                        d = int(sr * 0.01)  # a cut inside the sound never clicks
+                        if a > start:
+                            a0 = int(round(a * spf))
+                            aud[:, a0:a0 + d] *= np.linspace(0, 1, d, dtype=np.float32)
+                        if b < body_end:
+                            b0 = int(round(b * spf))
+                            aud[:, b0 - d:b0] *= np.linspace(1, 0, d, dtype=np.float32)
+                        start, body_end = a, b
                 # a few more frames of picture (not sound) wait too, so the join's brightness smoothing can reach them
                 held_pre = min(JOIN_SMOOTH_BEFORE, max(0, body_end - start)) if keep else 0
                 emit(frames[start:body_end - held_pre])

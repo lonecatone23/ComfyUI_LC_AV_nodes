@@ -213,8 +213,47 @@ function playMessage(node, message) {
   layout(node);
 }
 
+/** Every graph on screen, subgraphs too. */
+function graphs(g = app.rootGraph || app.graph, out = []) {
+  if (!g || out.includes(g)) return out;
+  out.push(g);
+  for (const n of g._nodes || []) if (n.subgraph) graphs(n.subgraph, out);
+  return out;
+}
+
+/** The node an input is fed by, through Set / Get and Reroute nodes. */
+function feeder(node, name) {
+  let g = node.graph, inp = (node.inputs || []).find((i) => i.name === name);
+  for (let hop = 0; hop < 20 && inp?.link != null; hop++) {
+    const link = g.links?.get?.(inp.link) ?? g.links?.[inp.link];
+    let src = link && g.getNodeById(link.origin_id);
+    if (src?.type === "GetNode") {
+      const nm = src.widgets?.[0]?.value;
+      src = (g._nodes || []).find((n) => n.type === "SetNode" && n.widgets?.[0]?.value === nm);
+    } else if (src?.type !== "Reroute") return src || null;
+    inp = src?.inputs?.[0];
+  }
+  return null;
+}
+
 app.registerExtension({
   name: "LC.AV.SaveVideoPreview",
+
+  setup() {
+    // LC H3 Make made a shot and more are waiting: the movie so far, with the new shot in it, plays on the LC Preview Video
+    // its video goes to. The wire itself (and Post Processing on it) waits for the last shot.
+    api.addEventListener("executed", (e) => {
+      const shot = e.detail?.output?.lc_shot?.[0];
+      if (!shot) return;
+      const id = String(e.detail.display_node ?? e.detail.node).split(":").pop();
+      for (const g of graphs())
+        for (const n of g._nodes || [])
+          if (n.type === "LCPreviewVideo" && n.mode === 0) {
+            const src = feeder(n, "path");
+            if (src?.type === "LCH3Make" && String(src.id) === id) playMessage(n, { video: [shot] });
+          }
+    });
+  },
 
   async beforeRegisterNodeDef(nodeType, nodeData) {
     if (!NODE_CLASSES.has(nodeData?.name || "")) return;

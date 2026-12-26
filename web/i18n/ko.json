@@ -1,4 +1,8 @@
 {
+ "Start scene here: the movie cuts into this shot at this frame. Nothing is made again, and the take keeps every frame.": "여기서 장면 시작: 영화가 이 프레임에서 이 샷으로 전환됩니다. 다시 만들지 않으며 테이크의 모든 프레임이 유지됩니다.",
+ "End scene here: the movie cuts away from this shot after this frame. Nothing is made again, and the take keeps every frame.": "여기서 장면 끝: 영화가 이 프레임 다음에 이 샷에서 벗어납니다. 다시 만들지 않으며 테이크의 모든 프레임이 유지됩니다.",
+ "Use the whole shot again": "샷 전체를 다시 사용",
+ "Play this shot. In the player: 📌 keeps a frame as the room anchor, ✂ sets where the scene starts and ends": "이 샷을 재생합니다. 플레이어에서: 📌 는 프레임을 방 앵커로 저장하고, ✂ 는 장면의 시작과 끝을 정합니다",
  "Reference pictures this shot sends to H3: people, outfits, the place, props. H3 is built for 9 at most, and fewer hold better.": "이 샷이 H3에 보내는 참조 이미지 수: 인물, 의상, 장소, 소품. H3는 최대 9장까지이며, 적을수록 더 안정적입니다.",
  "0 = what the wide shot shows, 90 = right side, -90 = left side, 180 = behind the camera": "0 = 와이드 샷에 보이는 방향, 90 = 오른쪽, -90 = 왼쪽, 180 = 카메라 뒤",
  "A 360 panorama of this place (2:1, e.g. 2048 x 1024). Each shot then aims its own camera angle in it.": "이 장소의 360 파노라마(2:1, 예: 2048 x 1024). 각 샷이 그 안에서 자기 카메라 각도를 정합니다.",
@@ -61,7 +65,6 @@
  "Type a short pitch: the model fills in the look, cast, places and shots once. After that it is all plain text you edit.": "짧은 줄거리를 입력하세요: 모델이 look, 캐스트, 장소, 샷을 한 번 채웁니다. 그다음은 모두 직접 편집하는 일반 텍스트입니다.",
  "Where this shot is": "이 샷의 장소",
  "Who says the line. (V.O.) = voiceover: heard off screen, lips closed": "누가 대사를 말하는지. (V.O.) = 보이스오버: 화면 밖에서 들리고 입술은 닫혀 있음",
- "Who the shot is on. nobody: no people in it, the place alone (only a voiceover can speak)": "샷이 누구를 비추는지. nobody: 사람 없이 장소만(보이스오버만 말할 수 있음)",
  "Who wears it": "누가 입는지",
  "Write this shot's lines by hand. What you save replaces the lines the cards build (Make still adds the people, pictures and sound); changes to the cards stop changing it until you go back to automatic.": "이 샷의 문장을 직접 써요. 저장한 내용이 카드가 만드는 문장을 대신해요 (인물, 그림, 소리는 Make가 계속 더해요). 자동으로 돌아가기 전까지 카드를 바꿔도 이 문장은 바뀌지 않아요.",
  "cut: a new shot. keep rolling: no cut, the camera carries straight on from the shot before": "cut: 새 샷. keep rolling: 컷 없이 카메라가 앞 샷에서 그대로 이어집니다",
@@ -92,7 +95,6 @@
  "Start frame: {file}\nClick to change, or drop a picture here": "시작 프레임: {file}\n클릭해서 바꾸거나 여기에 사진을 끌어다 놓으세요",
  "End frame: {file}\nClick to change, or drop a picture here": "끝 프레임: {file}\n클릭해서 바꾸거나 여기에 사진을 끌어다 놓으세요",
  "Voice: {file}. Click to change.": "목소리: {file}. 클릭해서 바꾸세요.",
- "{name}'s outfit from this shot on (blank = as before)": "이 샷부터 {name}의 의상(비우면 = 이전과 같음)",
  "Keep rolling carries the camera straight on: the framing, the place, the 🌐 angle and the clothes come from shot {n} (who is in it stays yours: someone can walk in), and the opening frames are the shot before's last moment (no start frame or blocking). Change them on shot {n}, or make this a cut.": "Keep rolling은 카메라를 그대로 이어 갑니다: 프레이밍, 장소, 🌐 각도, 옷은 샷 {n}에서 가져오고(누가 나오는지는 그대로 자유: 누군가 걸어 들어올 수 있음), 첫 프레임들은 앞 샷의 마지막 순간입니다(시작 프레임이나 블로킹 없음). 바꾸려면 샷 {n}에서 바꾸거나 여기를 컷으로 만드세요.",
  "Keep rolling uses the LoRAs of shot {n}: a new LoRA mid-roll jumps at the join. Change them on shot {n}, or make this a cut.": "Keep rolling은 샷 {n}의 LoRA를 씁니다: 이어지는 도중에 새 LoRA를 넣으면 이음새에서 튑니다. 바꾸려면 샷 {n}에서 바꾸거나 여기를 컷으로 만드세요.",
  "Shot {n} opens exactly on this frame (its 🖼 start). A keep-rolling shot {n} becomes a cut, since rolling already starts from the end of this one.": "샷 {n}이 정확히 이 프레임에서 시작합니다(그 샷의 🖼 시작 프레임). keep rolling인 샷 {n}은 컷이 됩니다. 이어 가기는 원래 이 샷의 끝에서 시작하기 때문입니다.",
@@ -143,5 +145,16 @@
  "It's from an older version, so it was converted. The old story is kept as story_before_suite.json.": "이전 버전의 프로젝트라서 변환했습니다. 기존 스토리는 story_before_suite.json으로 남아 있습니다.",
  "Missing files ({n}): {list}": "없는 파일 ({n}개): {list}",
  "Not on this computer: {list}": "이 컴퓨터에 없음: {list}",
- "Not imported: {why}": "가져오지 못했습니다: {why}"
+ "Not imported: {why}": "가져오지 못했습니다: {why}",
+ "Check who is in the shot. Only the people checked are sent to H3: their face, outfit and voice.": "이 샷에 누가 있는지 체크하세요. 체크한 사람만 H3로 보냅니다: 얼굴, 의상, 목소리.",
+ "What {name} wears from this shot on. Add more under 👗 Outfits.": "이 샷부터 {name}이(가) 입는 옷. 👗 Outfits에서 더 추가하세요.",
+ "Add a 👗 outfit picture on the cast card, or a card under 👗 Outfits.": "캐스트 카드에 👗 의상 그림을 넣거나 👗 Outfits에 카드를 추가하세요.",
+ "Over the shoulder: whose face we see. The other one is seen from behind.": "오버 더 숄더: 누구의 얼굴이 보이는지. 다른 한 명은 뒷모습입니다.",
+ "No people in it, the place alone. Only a voiceover can speak.": "사람 없이 장소만. 보이스오버만 말할 수 있습니다.",
+ "Who listens": "누가 듣는지",
+ "A listener's shot: pick who listens in the list above": "듣는 사람의 샷: 위 목록에서 고르세요",
+ "RefMod angles left out so the shot fits H3's limit of 9. Faces, outfits, props and the place always stay.": "H3의 최대 9장에 맞추려고 뺀 RefMod 각도 수. 얼굴, 의상, 소품, 장소는 항상 남습니다.",
+ "Make a new 360 from the room picture?\nThe 360 on the card now is kept: ↶ brings it back.\nThe 360 prompt is written again.": "방 그림으로 새 360을 만들까요?\n지금 카드의 360은 보관됩니다: ↶로 되돌립니다.\n360 프롬프트는 다시 작성됩니다.",
+ "Write the 360's prompt by hand. ✨ on the 🌐 360 draws it from exactly these words.": "360 프롬프트를 직접 씁니다. 🌐 360의 ✨는 이 문장 그대로 그립니다.",
+ "Build it from the card again now and show exactly what the 360 is drawn from.": "카드에서 다시 만들어 360을 그리는 문장을 그대로 보여 줍니다."
 }

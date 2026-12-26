@@ -142,7 +142,7 @@ The workflows are in the LC AV pack's `workflows/Showrunner Suite` folder.
 ### 🎴 The RefMod
 
 - Saved in the project: `cast/<Name>` for a character, `outfits` for an outfit. Showrunner's cards list them under **In this project**.
-- **proof_sheet:** every kept angle full size on one captioned sheet, `<name>_proof.jpg`. 💡 The quickest way to see what a RefMod holds before you use it.
+- **proof_sheet:** every kept angle as its own picture (folder `<name>_pictures`) and on one captioned sheet, `<name>_proof.jpg`. 💡 The quickest way to see what a RefMod holds before you use it.
 - **names:** one per picture, in order. Drop a picture at the gate and its name goes with it.
 - **Use Audio File 🔊** on = the voice clip goes in as `<Audio 1>`. Outfits never carry a voice.
 - **short_edge:** leave around 1024. Each picture costs about 1280 tokens in H3.
@@ -235,7 +235,7 @@ The workflows are in the LC AV pack's `workflows/Showrunner Suite` folder.
 - **👗 Outfits:** a change of clothes, one card each.
     - **name:** a simple name: "red cocktail dress", "gym clothes". With a picture, it's all H3 reads. Never a list of pieces: shoes and pants in the words pull close-ups wide.
     - **description:** head to toe, a color with a shade for every item. Only the picture is made from it.
-    - Everyone starts in their cast card's outfit. To change, pick another on a shot with **👗**, or name it in the action ("Nova comes back in the red dress").
+    - Everyone starts in their cast card's outfit. To change, pick another next to their name on a shot, or name it in the action ("Nova comes back in the red dress").
 - **📍 Places:** one card per location.
     - **sound:** sounds you can hear, nothing else: "rain on the glass, cups clinking, footsteps".
         - ✋ **Never write who speaks** ("nobody speaks", "no voices"). Naming speech makes H3 speak.
@@ -250,13 +250,17 @@ The workflows are in the LC AV pack's `workflows/Showrunner Suite` folder.
 - **🎞 Shots:** one card per shot, top to bottom is the movie.
     - **framing:** wide, side view, two-shot, medium, close-up, extreme close-up, over the shoulder, from behind, custom.
         - 💡 A face in a wide shot is only about 45 to 75 px wide, so mouths can garble. Use a medium shot, two-shot or over the shoulder when a face or a line matters.
-    - **who it's on:** the person the camera is on, **everyone**, or **nobody** (the place alone, only a voiceover can speak).
+    - **who's in it:** check the names, and pick each person's outfit right next to theirs. Nobody checked = the place alone (only a voiceover can speak).
     - **move:** still is the safest.
     - **✂ cut / 🎞 keep rolling:** cut almost always. Keep rolling carries straight on from the end of the shot before, and 🔒 locks its framing, place and outfits to that shot.
     - **seconds:** empty (**auto**) fits the action and the line.
     - **action:** what happens before the line. Short sentences, present tense, one thing each.
     - **speaker** + **line:** one line per shot, the words exactly as they say them.
         - 🎙 (optional): pick a line you recorded in Voice Studio. The words and speaker fill in, the shot fits its length, and H3 acts to your clip.
+        - 👂 **Cut to listener** (on a shot with a recorded line 🎙): the picture cuts to the person listening in the middle of the line, and the voice plays on. Pick **close-up** or **over the shoulder**.
+            - ✋ **The yellow extra card is supposed to be there.** On shot 13 it is **13a**. It renders as its own shot, then gets cut into the first one when the movie is joined.
+            - Each card's preview plays only its own shot. The cut shows in the joined movie.
+            - **cut at**: seconds into the line. Empty is auto. A new number only joins the movie again.
     - **after:** what happens once the line is spoken (the cup arriving after she orders).
     - **🎛 LoRA for this shot:** any LoRA for this shot only. The next cut starts without it.
 - **H3 prompt** (under each shot): the shot's lines and the Story's warnings (🛑 must fix, ⚠️ should look at). **↻** builds it again so you see what will be sent, **✎ Edit** lets you write it yourself.
@@ -286,12 +290,12 @@ The workflows are in the LC AV pack's `workflows/Showrunner Suite` folder.
     - ✅ made, ✏️ changed since it was made, 🔒 locked.
     - ▶ plays a shot. 🎬 plays the whole movie.
     - ↻ makes **that one shot** again with a new seed. Nothing after it is touched, and the old take stays in `takes/`.
-    - 🔒 locks a keeper so nothing remakes it.
+    - 🔓 locks a keeper so nothing remakes it. The button turns 🔒: click it again to unlock.
 - **Changed a shot?** It turns ✏️. Run remakes only the ✏️ shots.
 - **📌 Anchors** keep the room the same across cuts.
     - The first wide shot made in a place becomes its anchor by itself.
     - Better: ▶ a made shot, pause on a frame where the room and everyone in it look right, press **📌 Room anchor**.
-    - **🖼 Start shot N here** (same player): this frame becomes the next shot's start frame.
+- **✂ Start scene here / End scene here** (same player): the movie cuts into or out of the shot at this frame. Nothing is made again, and **↺ Whole shot** undoes it.
 - **info** after every shot: **face match** 0.55 and up = same person, under 0.40 = someone else (↻ it).
 
 ### Step 5: 🎨 Post Processing (when the movie is done)

@@ -191,6 +191,32 @@ def outfit_angles(angles: list, action: str) -> set:
     return keep
 
 
+def fit_angles(pictures: list, action: str, limit: int) -> set:
+    """Positions to leave out so a shot fits H3's limit: RefMod angles of people only, one at a time, from whoever has
+    the most. Their back goes first (it stays when the shot shows it), then the side, then the in-between views. A face,
+    one view of the body, outfits, places and props always stay. (2026-12-24: two RefMods of 5 and 4 angles + a place = 10)"""
+    ang = lambda k: (pictures[k].get("refmod") or {}).get("angle", "")  # noqa: E731
+    out, back = set(), bool(_SHOWS_BACK.search(action or ""))
+    rank = ["side", "head_side", "head_back", "head_front", "head_three_quarter", "three_quarter", "back"]
+    rank = rank if back else ["back"] + rank[:-1]
+    people = {}
+    for k, p in enumerate(pictures):
+        if p.get("refmod") and p.get("role") in ("face", "full body"):
+            people.setdefault(p.get("name"), []).append(k)
+    while len(pictures) - len(out) > limit:
+        best = None
+        for ks in people.values():
+            left = [k for k in ks if k not in out]
+            body = [k for k in left if ang(k) not in ("face", "headshot") and not ang(k).startswith("head_")]
+            can = [k for k in left if ang(k) in rank and (k not in body or len(body) > 1)]
+            if can and (best is None or len(left) > best[0]):
+                best = (len(left), min(can, key=lambda k: rank.index(ang(k))))
+        if best is None:
+            break
+        out.add(best[1])
+    return out
+
+
 def members(name) -> list:
     """[{i, name, kind, angle}] of a RefMod, from its header only (no tensors read)."""
     from safetensors import safe_open
@@ -493,6 +519,24 @@ def save_proof(path, pictures, labels, height=768, per_row=5):
     return out
 
 
+def save_pictures(path, name, pictures, labels):
+    """Every angle as its own full-size picture, as H3 gets it: <name>_pictures/<name>_face.png ... next to the RefMod.
+    A remake replaces the ones from before."""
+    import numpy as np
+    from PIL import Image
+
+    folder = os.path.splitext(path)[0] + "_pictures"
+    os.makedirs(folder, exist_ok=True)
+    for f in os.listdir(folder):
+        if f.startswith(name + "_") and f.endswith(".png"):
+            os.remove(os.path.join(folder, f))
+    for i, (p, lab) in enumerate(zip(pictures, labels)):
+        lab = f"{lab}_{i + 1}" if labels.count(lab) > 1 else lab
+        a = (p[0].detach().cpu().float().clamp(0, 1).numpy() * 255).round().astype(np.uint8)
+        Image.fromarray(a[..., :3]).save(os.path.join(folder, f"{name}_{lab}.png"))
+    return folder
+
+
 def _free_path(folder, name):
     os.makedirs(folder, exist_ok=True)
     path, n = os.path.join(folder, name + ".safetensors"), 2
@@ -560,7 +604,7 @@ class LCH3RefModMaker:
                 "project": ("STRING", {"default": "", "tooltip": "A Showrunner project name: saves into that project's folder "
                                        "(output/LC_H3/<project>/<subfolder>) instead of models/refmods. Its cards list it under "
                                        "In this project. Blank = models/refmods."}),
-                "proof_sheet": ("BOOLEAN", {"default": True, "tooltip": "Also save every angle full size on one captioned sheet, "
+                "proof_sheet": ("BOOLEAN", {"default": True, "tooltip": "Also save every angle as its own picture (folder <name>_pictures) and on one captioned sheet, "
                                             "<name>_proof.jpg next to the RefMod, to check before you use it. Only when save is on."}),
             },
             "hidden": {"prompt": "PROMPT", "unique_id": "UNIQUE_ID"},
@@ -640,6 +684,7 @@ class LCH3RefModMaker:
                 proof = save_proof(path, shown, shown_labels)
                 if proof:
                     lines.append("proof sheet " + os.path.relpath(proof, root).replace("\\", "/"))
+                lines.append("pictures " + os.path.relpath(save_pictures(path, name, shown, shown_labels), root).replace("\\", "/"))
         preview = _strip(shown) if shown else torch.zeros(1, 64, 64, 3)
         return {"ui": {"text": ["\n".join(lines)]}, "result": (items, "\n".join(lines), preview)}
 

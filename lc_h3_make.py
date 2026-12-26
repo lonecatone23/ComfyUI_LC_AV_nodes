@@ -18,7 +18,8 @@ from comfy_execution.graph import ExecutionBlocker
 
 from . import lc_h3_background as _background
 from .lc_h3_refs import REFS_TYPE
-from .lc_h3_segment import (PLAN_TYPE, LCH3Segment, LCH3SegmentSave, _is_done, _locked, _warn_ui, left_out_words, note_first_size,
+from .lc_load_video import _view_info
+from .lc_h3_segment import (MAKING, PLAN_TYPE, LCH3Segment, LCH3SegmentSave, _is_done, _locked, _seg_path, _warn_ui, left_out_words, note_first_size,
                             project_dir)
 from .lc_h3_story import changed_since_made
 
@@ -133,7 +134,13 @@ class LCH3Make:
     def IS_CHANGED(cls, **kwargs):
         return float("nan")  # the next shot depends on what is saved on disk, never on the inputs alone
 
-    def make_shot(self, plan, pipe, make, index, crf, refs=None, redo_after="this + the CONTINUE ones after it", refs_on="cuts only",
+    def make_shot(self, *args, **kwargs):
+        try:
+            return self._make_shot(*args, **kwargs)
+        finally:
+            MAKING.clear()
+
+    def _make_shot(self, plan, pipe, make, index, crf, refs=None, redo_after="this + the CONTINUE ones after it", refs_on="cuts only",
                   hold_scene=True, memory="clip", memory_gap=5.0, color_match=0.5, carry_on_line=True,
                   prompt_format="sections (H3 trained)", fixed_seed=0, background=False, background_volume=_background.VOLUME_DB, prompt=None, extra_pnginfo=None):
         p = pipe if isinstance(pipe, dict) else {}
@@ -205,6 +212,7 @@ class LCH3Make:
                     return {"ui": {"text": [msg]}, "result": (movie, None, msg)}
 
         maker = LCH3Segment()
+        maker.making = more  # says which shot this is, before the GPU starts
         maker.keep_seed = bool(fixed_seed)  # a redo reseeds a repeated seed; with fixed_seed the repeat is the point
         built = maker.build(plan, p["fl2va_clip"], p["video_vae"], p["audio_vae"], index, width, height, seed, carry_on_line,
                             color_match, memory, memory_gap, None, None, prompt_format, redo_after, refs, refs_on, make, hold_scene)
@@ -227,10 +235,12 @@ class LCH3Make:
         shot = (plan.get("shots") or [{}])[segment["index"] - 1] if segment.get("index") else {}
         # this shot's own LoRAs, on top of the base ones; what went in and what didn't is saved with the take
         segment["loras"] = list((shot or {}).get("loras") or [])
+        if (shot or {}).get("label"):
+            segment["_shot_label"] = shot["label"]
         model = with_shot_loras(model, segment["loras"], segment.setdefault("left_out", []), segment.setdefault("used", []))
         if segment["left_out"]:  # said before the GPU starts, so you can Stop
             lost = left_out_words(segment["left_out"])
-            _warn_ui(segment.get("project", ""), f"Shot {(shot or {}).get('shot') or segment['index']} is being made without {lost}.",
+            _warn_ui(segment.get("project", ""), f"Shot {(shot or {}).get('label') or (shot or {}).get('shot') or segment['index']} is being made without {lost}.",
                      title="LC H3: something was left out", life=20000)
             info = f"⚠️ Made without {lost}." + (f"\n{info}" if info else "")
         guider = cs.Guider_Basic(model)
@@ -247,9 +257,18 @@ class LCH3Make:
         # finished, or it re-processes the whole movie after every shot (12-12: 21 shots, 5 -> 9 min a shot)
         folder = project_dir(plan.get("project", ""))
         shots = plan.get("shots") or []
+        movie = video
         if more or not all(_is_done(folder, k) for k in range(1, len(shots) + 1)):
             video = ExecutionBlocker(None)
-        return {"ui": {"text": [text or seg_text]}, "result": (video, audio, text)}
+        ui = {"text": [text or seg_text]}
+        part = _seg_path(folder, segment["index"], "_part.mp4") if segment.get("index") else ""
+        if isinstance(video, ExecutionBlocker):
+            # for the LC Preview Video wired to this output (lc_save_video_preview.js plays it): the wire itself waits for
+            # the last shot. The whole movie so far, joined with the new shot; the shot alone when nothing was joined
+            show = next((f for f in (movie, part) if isinstance(f, str) and f and os.path.isfile(f)), "")
+            if show:
+                ui["lc_shot"] = [_view_info(show)]
+        return {"ui": ui, "result": (video, audio, text)}
 
 
 NODE_CLASS_MAPPINGS = {NODE_ID: LCH3Make}
